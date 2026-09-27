@@ -3,3 +3,8 @@
 **/outputs/
 **/runs/
 tmp/
+.vscode/
+
+/example-*/
+/doc/AI-use
+/doc/reference
