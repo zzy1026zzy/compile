@@ -1,0 +1,5 @@
+# 运行产物、检查点、日志与缓存
+/outputs/
+**/outputs/
+**/runs/
+tmp/
