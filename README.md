@@ -1,5 +1,8 @@
 # 2026编译实验
 
-希望在这个agent泛滥的时代，回顾手搓代码，学习c++语言，也静下心来沉淀所学。
-
 9.22 完成文法解读的6个案例覆盖
+
+cmake -S code -B code/build
+cmake --build code/build
+
+& '.\code\build\Compiler.exe'

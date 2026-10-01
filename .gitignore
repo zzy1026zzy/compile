@@ -1,6 +1,7 @@
 # 运行产物、检查点、日志与缓存
-/outputs/
-**/outputs/
+**/build/
+/output/
+**/output/
 **/runs/
 tmp/
 .vscode/
