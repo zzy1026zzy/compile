@@ -178,6 +178,7 @@ namespace frontend {
         return Token(TokenType::STRCON, word, lineNum);
     }
 
+    // 可能存在词法错误！
     Token Lexer::read_op_or_delim() {
         string word;
         char c = peek(0);
@@ -191,17 +192,30 @@ namespace frontend {
             word += peek(0);
         }
         advance();
+
+        // 词法错误判断
         auto it = opWords.find(word);
-        // if (it == opWords.end()) {
-        //     // TODO: & 或 | 词法错误
-        //     if (word == "&") {
-        //         return Token(TokenType::AND, word, lineNum);
-        //     }
-        //     if (word == "|") {
-        //         return Token(TokenType::OR, word, lineNum);
-        //     }
-        //     return Token(TokenType::EOFTK, word, lineNum);
-        // }
+        if (it == opWords.end()) {
+            if (word == "&") {
+                Token errToken(TokenType::AND, word, lineNum);
+                errTokenList.push_back(errToken);
+                return errToken;
+            }
+            if (word == "|") {
+                Token errToken(TokenType::OR, word, lineNum);
+                errTokenList.push_back(errToken);
+                return errToken;
+            }
+            return Token(TokenType::EOFTK, word, lineNum);
+        }
         return Token(it->second, word, lineNum);
+    }
+
+    vector<Token> Lexer::get_errTokenList() {
+        return errTokenList;
+    }
+
+    vector<Token> Lexer::get_tokenList() {
+        return tokenList;
     }
 }
