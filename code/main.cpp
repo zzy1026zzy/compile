@@ -33,7 +33,7 @@ int main() {
 
     // 判断是否有错误，没有错误完整输出
     if(!lexer.get_errTokenList().empty()) {
-        ofstream output("err.txt");
+        ofstream output("error.txt");
         for(Token token : lexer.get_errTokenList())
         output << token.getLine() << " a\n";
     }

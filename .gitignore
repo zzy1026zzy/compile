@@ -5,6 +5,7 @@
 **/runs/
 tmp/
 .vscode/
+.work/
 
 /example-*/
 /doc/AI-use

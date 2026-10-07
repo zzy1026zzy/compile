@@ -2,6 +2,7 @@
 #include <cstddef>
 #include <unordered_map>
 #include <ctype.h>
+#include <iostream>
 #include "lexer.hpp"
 
 using namespace std;
@@ -35,9 +36,10 @@ namespace frontend {
         // 反复跳过空白和注释
         while (true) {
             skip_white();
-            if (!skip_comment()) {
+            if (!skip_comment() || curPos > len - 1) {
                 break;
             }
+            advance();
         }
         skip_white();
 
@@ -79,7 +81,6 @@ namespace frontend {
             if(curPos + 1 < len && peek(0) == '*' && peek(1) == '/') {
                 curPos += 2;
                 is_para_comment = false;
-                return false;
             }
             return true;
         } 
@@ -88,11 +89,6 @@ namespace frontend {
                 curPos += 1;
                 lineNum++;
                 is_line_comment = false;
-                return false;
-            }
-            if (peek(0) == '\0') {
-                is_line_comment = false;
-                return false;
             }
             return true;
         }
@@ -183,7 +179,7 @@ namespace frontend {
         string word;
         char c = peek(0);
         word += c; 
-        if ((c == '<' || c == '!' || c == '>') && peek(1) == '=') {
+        if ((c == '<' || c == '!' || c == '>' || c == '=') && peek(1) == '=') {
             advance();
             word += peek(0);
         }
