@@ -5,7 +5,7 @@
 using namespace std;
 
 namespace frontend {
-    Token::Token(TokenType type, string word, size_t line)
+    Token::Token(TokenType type, string word, int line)
         : type(type), word(move(word)), line(line){}
 
     TokenType Token::getType() {
@@ -14,7 +14,7 @@ namespace frontend {
     const string& Token::getWord() { 
         return word;
     }
-    size_t Token::getLine() {
+    int Token::getLine() {
         return line;
     }
 }

@@ -8,38 +8,59 @@
 using namespace std;
 
 namespace frontend {
+    // public
     Lexer::Lexer(string source) 
         : source(move(source)),
         curPos(0),
+        curTokenPos(0),
         lineNum(1),
         is_line_comment(false),
         is_para_comment(false) {
-        
+    }
+    
+    void Lexer::add_token(Token token) {
+        tokenList.push_back(token);
     }
 
-    void Lexer::advance() {
+    void Lexer::scan_all() {
+        while(true) {
+            Token curToken = scan_token();
+            add_token(curToken);
+            if(curToken.getType() == TokenType::EOFTK) {
+                break;
+            }
+            // cout << curToken.getWord();
+        }
+    }
+
+    vector<Token> Lexer::get_errTokenList() {
+        return errTokenList;
+    }
+
+    vector<Token> Lexer::get_tokenList() {
+        return tokenList;
+    }
+
+    // private
+    void Lexer::adv_char() {
         curPos++;
     }
 
-    char Lexer::peek(int offset) {
+    const char Lexer::peek_char(int offset) {
         if(curPos + offset < len) {
             return source[curPos+offset];
         }
         return '\0';
     }
 
-    void Lexer::add_token(Token token) {
-        tokenList.push_back(token);
-    }
-
-    Token Lexer::next_token() {
+    Token Lexer::scan_token() {
         // 反复跳过空白和注释
         while (true) {
             skip_white();
             if (!skip_comment() || curPos > len - 1) {
                 break;
             }
-            advance();
+            adv_char();
         }
         skip_white();
 
@@ -47,7 +68,7 @@ namespace frontend {
         if (curPos > len - 1) {
             return Token(TokenType::EOFTK, "", lineNum);
         }
-        char c = peek(0);
+        char c = peek_char(0);
         
         // 分拣到不同的token
         if(isalpha(c) || c == '_') {
@@ -66,26 +87,26 @@ namespace frontend {
     }
 
     void Lexer::skip_white() {
-        while(isspace(peek(0))) {
-            if(peek(0) == '\n') {
+        while(isspace(peek_char(0))) {
+            if(peek_char(0) == '\n') {
                 lineNum++;
                 is_line_comment = false;
             }
-            advance();
+            adv_char();
         }
     }
 
     bool Lexer::skip_comment() {
         // 已经在注释中的情况
         if(is_para_comment) {
-            if(curPos + 1 < len && peek(0) == '*' && peek(1) == '/') {
+            if(curPos + 1 < len && peek_char(0) == '*' && peek_char(1) == '/') {
                 curPos += 2;
                 is_para_comment = false;
             }
             return true;
         } 
         else if (is_line_comment) {
-            if(peek(0) == '\n') {
+            if(peek_char(0) == '\n') {
                 curPos += 1;
                 lineNum++;
                 is_line_comment = false;
@@ -93,12 +114,12 @@ namespace frontend {
             return true;
         }
         // 新进入注释的情况
-        else if (curPos + 1 < len && peek(0) == '/' && peek(1) == '*') {
+        else if (curPos + 1 < len && peek_char(0) == '/' && peek_char(1) == '*') {
             curPos += 2;
             is_para_comment = true;
             return true;
         }
-        else if (curPos + 1 < len && peek(0) == '/' && peek(1) == '/') {
+        else if (curPos + 1 < len && peek_char(0) == '/' && peek_char(1) == '/') {
             curPos += 2;
             is_line_comment = true;
             return true;
@@ -108,11 +129,11 @@ namespace frontend {
 
     Token Lexer::read_ident_or_key() {
         string word;
-        char c = peek(0);
+        char c = peek_char(0);
         while (isdigit(c) || isalpha(c) || c == '_') {
             word += c;
-            advance();
-            c = peek(0);
+            adv_char();
+            c = peek_char(0);
         } 
 
         auto it = reservedWords.find(word);
@@ -124,70 +145,70 @@ namespace frontend {
 
     Token Lexer::read_number() {
         string word;
-        char c = peek(0);
+        char c = peek_char(0);
         while (isdigit(c)) {
             word += c;
-            advance();
-            c = peek(0);
+            adv_char();
+            c = peek_char(0);
         } 
         return Token(TokenType::INTCON, word, lineNum);
     }
 
     Token Lexer::read_char() {
         string word;
-        char c = peek(0);
+        char c = peek_char(0);
         word += c; //read '
-        advance();
-        c = peek(0);
+        adv_char();
+        c = peek_char(0);
         if (c == '\\') {
             word += c;
-            advance();
-            c = peek(0);
+            adv_char();
+            c = peek_char(0);
         }
         word += c;
-        advance();
-        c = peek(0);
+        adv_char();
+        c = peek_char(0);
         word += c; //read '
-        advance();
+        adv_char();
         return Token(TokenType::CHARCON, word, lineNum);
     }
 
     Token Lexer::read_string() {
         string word;
-        char c = peek(0);
+        char c = peek_char(0);
         word += c; //read "
-        advance();
-        while(c = peek(0)) {
+        adv_char();
+        while(c = peek_char(0)) {
             if(c == '"') {
                 break;
             }
-            if (c == '\\' && peek(1) == 'n') {
+            if (c == '\\' && peek_char(1) == 'n') {
                 word += c;
-                advance();
-                c = peek(0);
+                adv_char();
+                c = peek_char(0);
             }
             word += c;
-            advance();
+            adv_char();
         }
         word += c; //read 
-        advance();
+        adv_char();
         return Token(TokenType::STRCON, word, lineNum);
     }
 
     // 可能存在词法错误！
     Token Lexer::read_op_or_delim() {
         string word;
-        char c = peek(0);
+        char c = peek_char(0);
         word += c; 
-        if ((c == '<' || c == '!' || c == '>' || c == '=') && peek(1) == '=') {
-            advance();
-            word += peek(0);
+        if ((c == '<' || c == '!' || c == '>' || c == '=') && peek_char(1) == '=') {
+            adv_char();
+            word += peek_char(0);
         }
-        if ((c == '&' && peek(1) == '&') || (c == '|' && peek(1) == '|')) {
-            advance();
-            word += peek(0);
+        if ((c == '&' && peek_char(1) == '&') || (c == '|' && peek_char(1) == '|')) {
+            adv_char();
+            word += peek_char(0);
         }
-        advance();
+        adv_char();
 
         // 词法错误判断
         auto it = opWords.find(word);
@@ -206,12 +227,5 @@ namespace frontend {
         }
         return Token(it->second, word, lineNum);
     }
-
-    vector<Token> Lexer::get_errTokenList() {
-        return errTokenList;
-    }
-
-    vector<Token> Lexer::get_tokenList() {
-        return tokenList;
-    }
+    
 }

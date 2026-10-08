@@ -21,15 +21,15 @@ int main() {
     // 构建lexer对象
     Lexer lexer(source);
 
-    // 处理+输出
-    while(true) {
-        Token curToken = lexer.next_token();
-        if(curToken.getType() == TokenType::EOFTK) {
-            break;
-        }
-        lexer.add_token(curToken);
-        // cout << curToken.getWord();
-    }
+    // 处理+输出(parser完成)
+    // while(true) {
+    //     Token curToken = lexer.scan_token();
+    //     if(curToken.getType() == TokenType::EOFTK) {
+    //         break;
+    //     }
+    //     lexer.add_token(curToken);
+    //     // cout << curToken.getWord();
+    // }
 
     // 判断是否有错误，没有错误完整输出
     if(!lexer.get_errTokenList().empty()) {

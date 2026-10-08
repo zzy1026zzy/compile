@@ -15,8 +15,8 @@ namespace frontend {
         };
         
         // 把枚举值转化成整数，可以用数组下标，要求顺序一致
-        auto index = static_cast<size_t>(type);
-        if(index < static_cast<size_t>(TokenType::EOFTK)) {
+        auto index = static_cast<int>(type);
+        if(index < static_cast<int>(TokenType::EOFTK)) {
             os << type_toString[index];
         }
         return os;

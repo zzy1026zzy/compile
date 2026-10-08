@@ -7,14 +7,14 @@ using namespace std;
 namespace frontend {
     class Token {
         public:
-            Token(TokenType type, string word, size_t line);
+            Token(TokenType type, string word, int line);
             TokenType getType();
             const string& getWord();
-            size_t getLine();
+            int getLine();
 
         private:
             TokenType type;
             string word;
-            size_t line; 
+            int line; 
     };
 }
