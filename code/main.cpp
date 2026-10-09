@@ -1,7 +1,8 @@
 #include <iostream>
 #include <fstream>
 #include <string>
-#include "frontend/lexer.hpp"
+#include "frontend/parser.hpp"
+#include "error.hpp"
 
 using namespace std;
 using namespace frontend;
@@ -16,31 +17,25 @@ int main() {
     string source(istreambuf_iterator<char>(input), 
         istreambuf_iterator<char>{}
     );
-    //cout << source;
 
-    // 构建lexer对象
+    // 构建lexer和parser，完成ast构建
     Lexer lexer(source);
+    lexer.scan_all();
 
-    // 处理+输出(parser完成)
-    // while(true) {
-    //     Token curToken = lexer.scan_token();
-    //     if(curToken.getType() == TokenType::EOFTK) {
-    //         break;
-    //     }
-    //     lexer.add_token(curToken);
-    //     // cout << curToken.getWord();
-    // }
+    vector<Token> tokenList = lexer.get_tokenList();
+    Parser parser(tokenList);
+    Nodeptr ast = parser.parseCompUnit();
 
-    // 判断是否有错误，没有错误完整输出
-    if(!lexer.get_errTokenList().empty()) {
+    // 选择错误输出 or 正确输出
+    if(Errors.hasErrors()) {
         ofstream output("error.txt");
-        for(Token token : lexer.get_errTokenList())
-        output << token.getLine() << " a\n";
+        for (const auto& error : Errors.getErrors()) {
+            output << error.getLineNum() << " " << error.getErrorType() << endl;
+        }
     }
     else {
-        ofstream output("lexer.txt");
-        for(Token token : lexer.get_tokenList())
-        output << token.getType() << ' ' << token.getWord() << '\n';
+        ofstream output("parser.txt");
+        ast->output(output);
     }
 
     return 0;

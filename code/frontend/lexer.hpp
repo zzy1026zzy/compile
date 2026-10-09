@@ -4,6 +4,7 @@
 #include <vector>
 #include "token.hpp"
 #include "tokenTable.hpp"
+#include "error.hpp"
 
 using namespace std;
 
@@ -13,13 +14,10 @@ namespace frontend {
             Lexer(string source);
             void scan_all();
             const Token peek_token(int offset);
-
-            vector<Token> get_errTokenList();
             vector<Token> get_tokenList();
 
         private:
             vector<Token> tokenList;
-            vector<Token> errTokenList; //新增：添加错误的token追踪
             string source;     //源程序字符串
             int curPos;     //当前字符串位置指针
             int curTokenPos;

@@ -15,4 +15,7 @@ add_executable(Compiler
     frontend/parser.cpp
 )
 
-target_include_directories(Compiler PRIVATE frontend)
+target_include_directories(Compiler PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}
+    ${CMAKE_CURRENT_SOURCE_DIR}/frontend
+)

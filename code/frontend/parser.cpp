@@ -4,6 +4,7 @@
 #include <ctype.h>
 #include <iostream>
 #include "parser.hpp"
+#include "error.hpp"
 
 using namespace std;
 
@@ -22,12 +23,12 @@ namespace frontend {
         return tokenlist[target];
     }
 
-    // advance前进一格返回token
     Token Parser::advance() {
         Token& curToken = peek();
         if(curToken.getType() != TokenType::EOFTK) {
             tokenPos++;
         }
+        tokenLine = curToken.getLine(); //用于错误处理行号
         return curToken;
     }
 
@@ -39,9 +40,19 @@ namespace frontend {
         if(match(type)) {
             return advance();
         }
-
-        // TODO : 错误处理
-        // return
+        
+        else if(type == TokenType::SEMICN) {
+            Errors.addError(tokenLine, 'i');  // i类错误：缺少分号
+            return Token(TokenType::SEMICN, ";", peek().getLine());
+        }
+        else if(type == TokenType::RPARENT) {
+            Errors.addError(tokenLine, 'j');  // j类错误：缺少右⼩括号')'
+            return Token(TokenType::RPARENT, ")", peek().getLine());
+        }
+        else if(type == TokenType::RBRACK) {
+            Errors.addError(tokenLine, 'k');  // k类错误：缺少右中括号']'
+            return Token(TokenType::RBRACK, "]", peek().getLine());
+        }
     }
 
     //三个工具函数，判断token是否是func或decl的开始，或者是Btype
@@ -148,15 +159,15 @@ namespace frontend {
         return node;
     }
 
-    // Nodeptr Parser::parseFuncRParams() {
-    //     auto node = make_unique<FuncRParams>();
-    //     node->addChild(parseExp());
-    //     while(match(TokenType::COMMA)) {
-    //         node->addChild(parseToken(TokenType::COMMA));
-    //         node->addChild(parseExp());
-    //     }
-    //     return node;
-    // }
+    Nodeptr Parser::parseFuncRParams() {
+        auto node = make_unique<FuncRParams>();
+        node->addChild(parseExp());
+        while(match(TokenType::COMMA)) {
+            node->addChild(parseToken(TokenType::COMMA));
+            node->addChild(parseExp());
+        }
+        return node;
+    }
 
     // 声明
     Nodeptr Parser::parseDecl() {

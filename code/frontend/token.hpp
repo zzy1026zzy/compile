@@ -8,9 +8,9 @@ namespace frontend {
     class Token {
         public:
             Token(TokenType type, string word, int line);
-            TokenType getType();
-            const string& getWord();
-            int getLine();
+            TokenType getType() const;
+            const string& getWord() const;
+            int getLine() const;
 
         private:
             TokenType type;

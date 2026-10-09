@@ -28,6 +28,63 @@ namespace frontend {
         for (const auto& child : children) {
             child->output(os);
         }
+        if (type != NodeType::DECL &&
+            type != NodeType::BTYPE &&
+            type != NodeType::BLOCK_ITEM &&
+            type != NodeType::TOKEN_NODE) {
+            os << '<' << type << '>' << endl;
+        }
+    }
+
+    void TokenNode::output(ostream& os) const {
+        os << token.getType() << ' ' << token.getWord() << endl;
+    }
+
+    ostream& operator<<(ostream& os, NodeType type) {
+        string_view type_toString[] = {
+            "COMP_UNIT",
+            "MAIN_FUNC_DEF",
+            "FUNC_DEF",
+            "FUNC_F_PARAMS",
+            "FUNC_F_PARAM",
+            "FUNC_R_PARAMS",
+
+            "DECL",
+            "CONST_DECL",
+            "CONST_DEF",
+            "CONST_INIT_VAL",
+            "VAR_DECL",
+            "VAR_DEF",
+            "INIT_VAL",
+
+            "BLOCK",
+            "BLOCK_ITEM",
+            "BTYPE",
+            "FUNC_TYPE",
+
+            "STMT",
+            "CASE_STMT",
+            "EXP",
+            "COND",
+            "LVAL",
+            "PRIMARY_EXP",
+            "NUMBER",
+            "UNARY_EXP",
+            "UNARY_OP",
+            "MUL_EXP",
+            "ADD_EXP",
+            "REL_EXP",
+            "EQ_EXP",
+            "LAND_EXP",
+            "LOR_EXP",
+            "CONST_EXP",
+            "TOKEN_NODE"
+        };
+        
+        // 把枚举值转化成整数，可以用数组下标，要求顺序一致
+        auto index = static_cast<int>(type);
+        os << type_toString[index];
+        return os;
     }
 
     // 函数
@@ -140,6 +197,4 @@ namespace frontend {
     const Token& TokenNode::getToken() const {
         return token;
     }
-
-
 }

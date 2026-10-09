@@ -33,10 +33,6 @@ namespace frontend {
         }
     }
 
-    vector<Token> Lexer::get_errTokenList() {
-        return errTokenList;
-    }
-
     vector<Token> Lexer::get_tokenList() {
         return tokenList;
     }
@@ -210,17 +206,16 @@ namespace frontend {
         }
         adv_char();
 
-        // 词法错误判断
         auto it = opWords.find(word);
         if (it == opWords.end()) {
             if (word == "&") {
                 Token errToken(TokenType::AND, word, lineNum);
-                errTokenList.push_back(errToken);
+                Errors.addError(lineNum, 'a'); // a类错误：⾮法符号
                 return errToken;
             }
             if (word == "|") {
                 Token errToken(TokenType::OR, word, lineNum);
-                errTokenList.push_back(errToken);
+                Errors.addError(lineNum, 'a'); // a类错误：⾮法符号
                 return errToken;
             }
             return Token(TokenType::EOFTK, word, lineNum);

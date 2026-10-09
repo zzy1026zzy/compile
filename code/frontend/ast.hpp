@@ -59,11 +59,11 @@ namespace frontend {
 
     class Node;
     using Nodeptr = unique_ptr<Node>;
+    ostream& operator<<(ostream& os, NodeType type);
 
     class Node {
     public:
         Node(NodeType type);
-        virtual ~Node() = default;
         NodeType getType() const;
         
         void addChild(Nodeptr child);
@@ -244,8 +244,9 @@ namespace frontend {
 
     class TokenNode : public Node {
     public:
-        explicit TokenNode(Token token);
+        TokenNode(Token token);
         const Token& getToken() const;
+        void output(ostream& os) const override;
 
     private:
         Token token;

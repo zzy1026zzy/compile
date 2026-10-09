@@ -59,6 +59,7 @@ namespace frontend {
     private:
         vector<Token> tokenlist;
         int tokenPos;
+        int tokenLine;
 
     private:
         Token& peek(int offset = 0);
