@@ -11,6 +11,8 @@ add_executable(Compiler
     frontend/tokenTable.cpp
     frontend/token.cpp
     frontend/lexer.cpp
+    frontend/ast.cpp
+    frontend/parser.cpp
 )
 
 target_include_directories(Compiler PRIVATE frontend)
