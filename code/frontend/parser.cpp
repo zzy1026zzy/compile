@@ -12,7 +12,8 @@ namespace frontend {
     // public
     Parser::Parser(vector<Token> tokenlist)
         : tokenlist(move(tokenlist)),
-        tokenPos(0) {
+        tokenPos(0),
+        tokenLine(1) {
     }
 
     Token& Parser::peek(int offset) {
@@ -53,9 +54,11 @@ namespace frontend {
             Errors.addError(tokenLine, 'k');  // k类错误：缺少右中括号']'
             return Token(TokenType::RBRACK, "]", peek().getLine());
         }
+
+        throw runtime_error("unexpected token in Parser::expect");
     }
 
-    //三个工具函数，判断token是否是func或decl的开始，或者是Btype
+    // 判断是否是普通函数定义。
     bool Parser::isFuncDef() {
         if (match(TokenType::INTTK, 0) &&
             match(TokenType::MAINTK, 1)) {
@@ -71,42 +74,56 @@ namespace frontend {
             match(TokenType::LPARENT, 2);
     }
 
+    // fix：判断是否是声明，向后检查缺少分号会误判
     bool Parser::isDecl() {
-        if(match(TokenType::CONSTTK, 0)) {
+        if (match(TokenType::CONSTTK) || match(TokenType::STATICTK)) {
             return true;
         }
 
-        bool start = 
-            match(TokenType::INTTK, 0) ||
-            match(TokenType::CHARTK, 0);
+        if (!isBType() || isFuncDef() ||
+            match(TokenType::INTTK) && match(TokenType::MAINTK, 1)) {
+            return false;
+        }
 
-        bool secondIs = 
-            match(TokenType::IDENFR, 1) ||
-            match(TokenType::MAINTK, 1);
-
-        bool thirdIs = 
-            match(TokenType::ASSIGN, 2) ||
-            match(TokenType::SEMICN, 2) ||
-            match(TokenType::LBRACK, 2);
-
-        return start && secondIs && thirdIs;
+        return true;
     }
 
     bool Parser::isBType(int offset) {
         return match(TokenType::INTTK, offset) || match(TokenType::CHARTK, offset);
     }
 
-    //核心解析函数，除了<BlockItem>, <Decl>, <BType> 之外需要输出
+    // feat：判断是否是赋值语句, 需要注意数组右括号遗漏
+    bool Parser::isAssignStmt() {
+        int pos = 1;
+        if (!match(TokenType::IDENFR)) return false;
 
+        if (match(TokenType::LBRACK, pos)) {
+            int depth = 1;
+            ++pos;
+            while (depth > 0 && !match(TokenType::EOFTK, pos)) {
+                if (match(TokenType::LBRACK, pos)) ++depth;
+                if (match(TokenType::RBRACK, pos)) --depth;
+                ++pos;
+            }
+            if (depth != 0) return false;
+        }
+
+        return match(TokenType::ASSIGN, pos);
+    }
+
+    //核心解析部分
     // 函数
     Nodeptr Parser::parseCompUnit() {
         auto node = make_unique<CompUnit>();
-        while(isDecl()) { 
+        // isDecl
+        while (isDecl()) {
             node->addChild(parseDecl());
         }
-        while(isFuncDef()) { 
+        // isFuncDef
+        while (isFuncDef()) {
             node->addChild(parseFuncDef());
         }
+
         node->addChild(parseMainFuncDef());
         return node;
     }
@@ -295,7 +312,7 @@ namespace frontend {
 
     Nodeptr Parser::parseBlockItem() {
         auto node = make_unique<BlockItem>();
-        if(isDecl()) {
+        if (isDecl()) {
             node->addChild(parseDecl());
         } 
         else {
@@ -322,7 +339,7 @@ namespace frontend {
     Nodeptr Parser::parseStmt() {
         auto node = make_unique<Stmt>();
 
-        if(match(TokenType::EQL, 1)) { // LVal = Exp ;
+        if(isAssignStmt()) { // LVal = Exp ;
             node->addChild(parseLVal());
             node->addChild(parseToken(TokenType::ASSIGN));
             node->addChild(parseExp());
@@ -356,7 +373,7 @@ namespace frontend {
         else if(match(TokenType::SWITCHTK)) {
             node->addChild(parseToken(TokenType::SWITCHTK));
             node->addChild(parseToken(TokenType::LPARENT));
-            node->addChild(parseLVal());
+            node->addChild(parseExp());
             node->addChild(parseToken(TokenType::RPARENT));
             node->addChild(parseToken(TokenType::LBRACE));
             while(match(TokenType::CASETK) || match(TokenType::DEFAULTTK)) {
@@ -411,7 +428,7 @@ namespace frontend {
         auto node = make_unique<CaseStmt>();
         if(match(TokenType::CASETK)) {
             node->addChild(parseToken(TokenType::CASETK));
-            node->addChild(parseConstExp());
+            node->addChild(parseNumber());
             node->addChild(parseToken(TokenType::COLON));
             while(!match(TokenType::CASETK) && !match(TokenType::DEFAULTTK) && !match(TokenType::RBRACE)) {
                 node->addChild(parseStmt());
@@ -451,34 +468,38 @@ namespace frontend {
     }
 
     Nodeptr Parser::parsePrimaryExp() {
+        auto node = make_unique<PrimaryExp>();
         if(match(TokenType::LPARENT)) {
-            auto node = make_unique<Exp>();
             node->addChild(parseToken(TokenType::LPARENT));
             node->addChild(parseExp());
             node->addChild(parseToken(TokenType::RPARENT));
             return node;
         }
         else if(match(TokenType::IDENFR)) {
-            return parseLVal();
+            node->addChild(parseLVal());
         }
         else {
-            return parseNumber();
+            node->addChild(parseNumber());
         }
+        return node;
     }
 
     Nodeptr Parser::parseNumber() {
-        auto node = make_unique<Exp>();
+        auto node = make_unique<Number>();
         if (match(TokenType::INTCON)) {
             node->addChild(parseToken(TokenType::INTCON));
         } 
         else if (match(TokenType::CHARCON)) {
             node->addChild(parseToken(TokenType::CHARCON));
+        } 
+        else {
+            throw runtime_error("expected integer or character constant");
         }
         return node;
     }
 
     Nodeptr Parser::parseUnaryExp() {
-        auto node = make_unique<Exp>();
+        auto node = make_unique<UnaryExp>();
         //'(' BType ')' UnaryExp
         if(match(TokenType::LPARENT) && isBType(1)) {
             node->addChild(parseToken(TokenType::LPARENT));

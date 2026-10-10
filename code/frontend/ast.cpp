@@ -25,9 +25,19 @@ namespace frontend {
     }
 
     void Node::output(ostream& os) const {
+        bool recur = type == NodeType::MUL_EXP || type == NodeType::ADD_EXP ||
+                     type == NodeType::REL_EXP || type == NodeType::EQ_EXP ||
+                     type == NodeType::LAND_EXP || type == NodeType::LOR_EXP;
+
         for (const auto& child : children) {
             child->output(os);
+            if (recur && child->getType() != NodeType::TOKEN_NODE) {
+                os << '<' << type << '>' << endl;
+            }
         }
+
+        if (recur) return;
+
         if (type != NodeType::DECL &&
             type != NodeType::BTYPE &&
             type != NodeType::BLOCK_ITEM &&
@@ -40,51 +50,46 @@ namespace frontend {
         os << token.getType() << ' ' << token.getWord() << endl;
     }
 
+    // fix: 将 NodeType 输出名称改为文法要求的大小写形式
     ostream& operator<<(ostream& os, NodeType type) {
-        string_view type_toString[] = {
-            "COMP_UNIT",
-            "MAIN_FUNC_DEF",
-            "FUNC_DEF",
-            "FUNC_F_PARAMS",
-            "FUNC_F_PARAM",
-            "FUNC_R_PARAMS",
+        switch (type) {
+            case NodeType::COMP_UNIT:      return os << "CompUnit";
+            case NodeType::MAIN_FUNC_DEF:  return os << "MainFuncDef";
+            case NodeType::FUNC_DEF:       return os << "FuncDef";
+            case NodeType::FUNC_F_PARAMS:  return os << "FuncFParams";
+            case NodeType::FUNC_F_PARAM:   return os << "FuncFParam";
+            case NodeType::FUNC_R_PARAMS:  return os << "FuncRParams";
+            case NodeType::DECL:           return os << "Decl";
+            case NodeType::CONST_DECL:     return os << "ConstDecl";
+            case NodeType::CONST_DEF:      return os << "ConstDef";
+            case NodeType::CONST_INIT_VAL: return os << "ConstInitVal";
+            case NodeType::VAR_DECL:       return os << "VarDecl";
+            case NodeType::VAR_DEF:        return os << "VarDef";
+            case NodeType::INIT_VAL:       return os << "InitVal";
+            case NodeType::BLOCK:          return os << "Block";
+            case NodeType::BLOCK_ITEM:     return os << "BlockItem";
+            case NodeType::BTYPE:          return os << "BType";
+            case NodeType::FUNC_TYPE:      return os << "FuncType";
+            case NodeType::STMT:           return os << "Stmt";
+            case NodeType::CASE_STMT:      return os << "CaseStmt";
+            case NodeType::EXP:            return os << "Exp";
+            case NodeType::COND:           return os << "Cond";
+            case NodeType::LVAL:           return os << "LVal";
+            case NodeType::PRIMARY_EXP:    return os << "PrimaryExp";
+            case NodeType::NUMBER:         return os << "Number";
+            case NodeType::UNARY_EXP:      return os << "UnaryExp";
+            case NodeType::UNARY_OP:       return os << "UnaryOp";
+            case NodeType::MUL_EXP:        return os << "MulExp";
+            case NodeType::ADD_EXP:        return os << "AddExp";
+            case NodeType::REL_EXP:        return os << "RelExp";
+            case NodeType::EQ_EXP:         return os << "EqExp";
+            case NodeType::LAND_EXP:       return os << "LAndExp";
+            case NodeType::LOR_EXP:        return os << "LOrExp";
+            case NodeType::CONST_EXP:      return os << "ConstExp";
+            case NodeType::TOKEN_NODE:     return os << "TokenNode";
+        }
 
-            "DECL",
-            "CONST_DECL",
-            "CONST_DEF",
-            "CONST_INIT_VAL",
-            "VAR_DECL",
-            "VAR_DEF",
-            "INIT_VAL",
-
-            "BLOCK",
-            "BLOCK_ITEM",
-            "BTYPE",
-            "FUNC_TYPE",
-
-            "STMT",
-            "CASE_STMT",
-            "EXP",
-            "COND",
-            "LVAL",
-            "PRIMARY_EXP",
-            "NUMBER",
-            "UNARY_EXP",
-            "UNARY_OP",
-            "MUL_EXP",
-            "ADD_EXP",
-            "REL_EXP",
-            "EQ_EXP",
-            "LAND_EXP",
-            "LOR_EXP",
-            "CONST_EXP",
-            "TOKEN_NODE"
-        };
-        
-        // 把枚举值转化成整数，可以用数组下标，要求顺序一致
-        auto index = static_cast<int>(type);
-        os << type_toString[index];
-        return os;
+        return os << "UnknownNodeType";
     }
 
     // 函数

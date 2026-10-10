@@ -1,6 +1,7 @@
 #include <iostream>
 #include <fstream>
 #include <string>
+#include <algorithm>
 #include "frontend/parser.hpp"
 #include "error.hpp"
 
@@ -29,7 +30,14 @@ int main() {
     // 选择错误输出 or 正确输出
     if(Errors.hasErrors()) {
         ofstream output("error.txt");
-        for (const auto& error : Errors.getErrors()) {
+        auto errors = Errors.getErrors();
+
+        // fix: 添加按行号稳定排序
+        stable_sort(errors.begin(), errors.end(), [](const Error& left, const Error& right) {
+            return left.getLineNum() < right.getLineNum();
+        });
+        
+        for (const auto& error : errors) {
             output << error.getLineNum() << " " << error.getErrorType() << endl;
         }
     }
