@@ -92,6 +92,12 @@ namespace frontend {
         return match(TokenType::INTTK, offset) || match(TokenType::CHARTK, offset);
     }
 
+    bool Parser::isExpStart() {
+        return match(TokenType::IDENFR) || match(TokenType::LPARENT) ||
+            match(TokenType::INTCON) || match(TokenType::CHARCON) ||
+            match(TokenType::PLUS) || match(TokenType::MINU) || match(TokenType::NOT);
+    }
+
     // feat：判断是否是赋值语句, 需要注意数组右括号遗漏
     bool Parser::isAssignStmt() {
         int pos = 1;
@@ -101,14 +107,28 @@ namespace frontend {
             int depth = 1;
             ++pos;
             while (depth > 0 && !match(TokenType::EOFTK, pos)) {
-                if (match(TokenType::LBRACK, pos)) ++depth;
-                if (match(TokenType::RBRACK, pos)) --depth;
+                if (match(TokenType::LBRACK, pos)) {
+                    ++depth;
+                } else if (match(TokenType::RBRACK, pos)) {
+                    --depth;
+                } else if (match(TokenType::ASSIGN, pos) || match(TokenType::SEMICN, pos)) {
+                    return match(TokenType::ASSIGN, pos);
+                }
                 ++pos;
             }
             if (depth != 0) return false;
         }
 
         return match(TokenType::ASSIGN, pos);
+    }
+
+    bool Parser::isStmtStart() {
+        return match(TokenType::LBRACE) || match(TokenType::IFTK) ||
+            match(TokenType::WHILETK) || match(TokenType::SWITCHTK) ||
+            match(TokenType::BREAKTK) || match(TokenType::CONTINUETK) ||
+            match(TokenType::RETURNTK) || match(TokenType::PRINTFTK) ||
+            match(TokenType::ELSETK) || match(TokenType::CASETK) ||
+            match(TokenType::DEFAULTTK);
     }
 
     //核心解析部分
@@ -146,7 +166,7 @@ namespace frontend {
         node->addChild(parseToken(TokenType::IDENFR));
         node->addChild(parseToken(TokenType::LPARENT));
         // 函数参数表
-        if(!match(TokenType::RPARENT)) {
+        if(isBType()) {
             node->addChild(parseFuncFParams());
         }
         node->addChild(parseToken(TokenType::RPARENT));
@@ -228,7 +248,10 @@ namespace frontend {
 
     Nodeptr Parser::parseConstInitVal() {
         auto node = make_unique<ConstInitVal>();
-        if(!match(TokenType::LBRACE)) {
+        if(match(TokenType::STRCON)) {
+            node->addChild(parseToken(TokenType::STRCON));
+        }
+        else if(!match(TokenType::LBRACE)) {
             node->addChild(parseConstExp());
         }
         else {
@@ -281,7 +304,10 @@ namespace frontend {
 
     Nodeptr Parser::parseInitVal() {
         auto node = make_unique<InitVal>();
-        if(!match(TokenType::LBRACE)) {
+        if(match(TokenType::STRCON)) {
+            node->addChild(parseToken(TokenType::STRCON));
+        }
+        else if(!match(TokenType::LBRACE)) {
             node->addChild(parseExp());
         }
         else {
@@ -394,7 +420,8 @@ namespace frontend {
 
         else if(match(TokenType::RETURNTK)) {
             node->addChild(parseToken(TokenType::RETURNTK));
-            if(!match(TokenType::SEMICN)) {
+            if(!match(TokenType::SEMICN) && !match(TokenType::RBRACE) &&
+               !match(TokenType::EOFTK) && !isAssignStmt() && !isStmtStart()) {
                 node->addChild(parseExp());
             }
             node->addChild(parseToken(TokenType::SEMICN));
@@ -511,7 +538,7 @@ namespace frontend {
         else if(match(TokenType::IDENFR) && match(TokenType::LPARENT, 1)) {
             node->addChild(parseToken(TokenType::IDENFR));
             node->addChild(parseToken(TokenType::LPARENT));
-            if(!match(TokenType::RPARENT)) {
+            if(isExpStart()) {
                 node->addChild(parseFuncRParams());
             }
             node->addChild(parseToken(TokenType::RPARENT));

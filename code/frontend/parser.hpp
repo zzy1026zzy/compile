@@ -70,6 +70,8 @@ namespace frontend {
         bool isFuncDef();
         bool isDecl();
         bool isBType(int offset = 0);
+        bool isExpStart();
         bool isAssignStmt();
+        bool isStmtStart();
     };
 }

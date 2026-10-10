@@ -56,7 +56,6 @@ namespace frontend {
             if (!skip_comment() || curPos > len - 1) {
                 break;
             }
-            adv_char();
         }
         skip_white();
 
@@ -98,6 +97,11 @@ namespace frontend {
             if(curPos + 1 < len && peek_char(0) == '*' && peek_char(1) == '/') {
                 curPos += 2;
                 is_para_comment = false;
+            } else {
+                if (peek_char(0) == '\n') {
+                    lineNum++;
+                }
+                adv_char();
             }
             return true;
         } 
@@ -106,6 +110,8 @@ namespace frontend {
                 curPos += 1;
                 lineNum++;
                 is_line_comment = false;
+            } else {
+                adv_char();
             }
             return true;
         }
