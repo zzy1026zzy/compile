@@ -3,6 +3,7 @@
 #include <string>
 #include <algorithm>
 #include "frontend/parser.hpp"
+#include "midend/smeAnalyzer.hpp"
 #include "error.hpp"
 
 using namespace std;
@@ -26,6 +27,11 @@ int main() {
     vector<Token> tokenList = lexer.get_tokenList();
     Parser parser(tokenList);
     Nodeptr ast = parser.parseCompUnit();
+    shared_ptr<midend::SymbolList> symbolList = nullptr;
+    midend::SemAnalyser semAnalyser(symbolList);
+
+    // 完成语义分析
+    semAnalyser.analyze(*ast);
 
     // 选择错误输出 or 正确输出
     if(Errors.hasErrors()) {
@@ -42,8 +48,13 @@ int main() {
         }
     }
     else {
-        ofstream output("parser.txt");
-        ast->output(output);
+        // // 语法分析输出
+        // ofstream output("parser.txt");
+        // ast->output(output);
+
+        // 语义分析输出
+        ofstream output("symbol.txt");
+        semAnalyser.output(output);
     }
 
     return 0;

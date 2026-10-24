@@ -13,9 +13,13 @@ add_executable(Compiler
     frontend/lexer.cpp
     frontend/ast.cpp
     frontend/parser.cpp
+    midend/symbol.cpp
+    midend/symbolList.cpp
+    midend/smeAnalyzer.cpp
 )
 
 target_include_directories(Compiler PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}/frontend
+    ${CMAKE_CURRENT_SOURCE_DIR}/midend
 )

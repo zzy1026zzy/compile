@@ -97,7 +97,8 @@ namespace frontend {
             if(curPos + 1 < len && peek_char(0) == '*' && peek_char(1) == '/') {
                 curPos += 2;
                 is_para_comment = false;
-            } else {
+            } 
+            else {
                 if (peek_char(0) == '\n') {
                     lineNum++;
                 }
@@ -110,7 +111,8 @@ namespace frontend {
                 curPos += 1;
                 lineNum++;
                 is_line_comment = false;
-            } else {
+            } 
+            else {
                 adv_char();
             }
             return true;

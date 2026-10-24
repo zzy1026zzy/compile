@@ -66,8 +66,11 @@ namespace frontend {
         Node(NodeType type);
         NodeType getType() const;
         
+        // 子节点相关
         void addChild(Nodeptr child);
         const vector<Nodeptr>& getChildren() const;
+        Node& getChild(int index);
+        Token node2token() const;
 
         virtual void output(ostream& os) const;
     

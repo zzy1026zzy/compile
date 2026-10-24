@@ -24,6 +24,21 @@ namespace frontend {
         return children;
     }
 
+    Node& Node::getChild(int index) {
+        if(index < 0 || index >= children.size()) {
+            throw runtime_error("Index out of bounds in Node::getChild");
+        }
+        return *children[index];
+    }
+
+    Token Node::node2token() const {
+        if(type != NodeType::TOKEN_NODE) {
+            return Token(TokenType::EOFTK, "", -1); // Return an invalid token
+        }
+        const TokenNode& tokenNode = static_cast<const TokenNode&>(*this);
+        return tokenNode.getToken();
+    }
+
     void Node::output(ostream& os) const {
         bool recur = type == NodeType::MUL_EXP || type == NodeType::ADD_EXP ||
                      type == NodeType::REL_EXP || type == NodeType::EQ_EXP ||
