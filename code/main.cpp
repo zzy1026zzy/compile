@@ -28,10 +28,10 @@ int main() {
     vector<Token> tokenList = lexer.get_tokenList();
     Parser parser(tokenList);
     Nodeptr ast = parser.parseCompUnit();
+    
+    // 调用semAnalyser，完成语义分析
     shared_ptr<midend::SymbolList> symbolList = nullptr;
     midend::SemAnalyser semAnalyser(symbolList);
-
-    // 调用semAnalyser，完成语义分析
     semAnalyser.analyze(*ast);
 
     // 选择错误输出 or 正确输出
