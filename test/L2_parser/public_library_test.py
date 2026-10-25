@@ -28,7 +28,7 @@ def main() -> int:
     parser.add_argument("--timeout", type=float, default=15.0)
     args = parser.parse_args()
 
-    compiler = (args.compiler or root / "code" / "build" / "Compiler.exe").resolve()
+    compiler = (args.compiler or root / "test" / "build" / "bin" / "ParserTest.exe").resolve()
     library = (args.library or Path(__file__).resolve().parent /
                "2026语法分析作业公共测试程序库").resolve()
     if not compiler.exists():

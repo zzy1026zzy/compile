@@ -1,0 +1,10 @@
+IDENFR a
+LEQ <=
+IDENFR b
+NEQ !=
+IDENFR c
+AND &&
+IDENFR d
+OR ||
+IDENFR e
+SEMICN ;

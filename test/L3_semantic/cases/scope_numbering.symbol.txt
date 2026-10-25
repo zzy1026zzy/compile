@@ -1,0 +1,8 @@
+1 x Int
+1 empty VoidFunc
+3 a Int
+3 b Int
+4 x Int
+5 c Char
+7 a Int
+8 s Int

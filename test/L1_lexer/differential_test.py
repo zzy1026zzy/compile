@@ -282,7 +282,7 @@ def main() -> int:
     args = parser.parse_args()
 
     root = Path(__file__).resolve().parent
-    compiler = (args.compiler or (root.parent.parent / "code" / "build" / "Compiler.exe")).resolve()
+    compiler = (args.compiler or (root.parent / "build" / "bin" / "LexerTest.exe")).resolve()
     if not compiler.exists():
         print(f"Compiler not found: {compiler}", file=sys.stderr)
         return 2

@@ -386,7 +386,7 @@ def main() -> int:
     if args.rounds < 0 or args.mutations < 0:
         cli.error("--rounds and --mutations must be non-negative")
 
-    compiler = (args.compiler or root / "code" / "build" / "Compiler.exe").resolve()
+    compiler = (args.compiler or root / "test" / "build" / "bin" / "ParserTest.exe").resolve()
     if not compiler.exists():
         print(f"Compiler not found: {compiler}", file=sys.stderr)
         return 2

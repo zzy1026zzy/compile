@@ -1,0 +1,2 @@
+2 x Int
+2 c Char

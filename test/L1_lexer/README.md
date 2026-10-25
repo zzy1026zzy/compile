@@ -5,19 +5,19 @@
 在仓库根目录执行：
 
 ```powershell
-python test/L1_lexer/differential_test.py
+.\test\run_tests.ps1 -Stage L1 -Build
 ```
 
 默认使用：
 
 ```text
-code/build/Compiler.exe
+test/build/bin/LexerTest.exe
 ```
 
 也可以手动指定可执行文件：
 
 ```powershell
-python test/L1_lexer/differential_test.py --compiler code/build/Compiler.exe
+python test/L1_lexer/differential_test.py --compiler test/build/bin/LexerTest.exe
 ```
 
 默认包含 6 个固定用例和 100 个确定性随机用例。修改随机测试规模：

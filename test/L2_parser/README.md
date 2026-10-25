@@ -3,13 +3,13 @@
 在仓库根目录运行：
 
 ```powershell
-python test/L2_parser/differential_test.py
+.\test\run_tests.ps1 -Stage L2 -Build
 ```
 
-默认使用 `code/build/Compiler.exe`。也可以指定编译器路径或调整单个样例超时：
+默认使用 `test/build/bin/ParserTest.exe`。也可以指定编译器路径或调整单个样例超时：
 
 ```powershell
-python test/L2_parser/differential_test.py --compiler code/build/Compiler.exe --timeout 5 --keep
+python test/L2_parser/differential_test.py --compiler test/build/bin/ParserTest.exe --timeout 5 --keep
 ```
 
 默认在固定覆盖样例之外，再生成 100 个确定性的合法程序，以及 100 个从合法程序随机删除 `)` 或 `]` 的错误输入。错误输入检查 Parser 能否正常返回并写出错误文件；缺少分号的测试由固定用例覆盖。增大数量或复现某个随机批次：
