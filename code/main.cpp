@@ -20,21 +20,23 @@ int main() {
         istreambuf_iterator<char>{}
     );
 
-    // 构建lexer和parser，完成ast构建
+    // 构建lexer，完成词法分析
     Lexer lexer(source);
     lexer.scan_all();
 
+    // 构建parser，完成语法分析
     vector<Token> tokenList = lexer.get_tokenList();
     Parser parser(tokenList);
     Nodeptr ast = parser.parseCompUnit();
     shared_ptr<midend::SymbolList> symbolList = nullptr;
     midend::SemAnalyser semAnalyser(symbolList);
 
-    // 完成语义分析
+    // 调用semAnalyser，完成语义分析
     semAnalyser.analyze(*ast);
 
     // 选择错误输出 or 正确输出
     if(Errors.hasErrors()) {
+        // 错误输出
         ofstream output("error.txt");
         auto errors = Errors.getErrors();
 
@@ -48,14 +50,21 @@ int main() {
         }
     }
     else {
-        // // 语法分析输出
-        // ofstream output("parser.txt");
-        // ast->output(output);
+        // 词法分析输出
+        ofstream lexerOutput("lexer.txt");
+        for (const auto& token : tokenList) {
+            if (token.getType() != TokenType::EOFTK) {
+                lexerOutput << token.getType() << " " << token.getWord() << endl;
+            }
+        }
+
+        // 语法分析输出
+        ofstream parserOutput("parser.txt");
+        ast->output(parserOutput);
 
         // 语义分析输出
-        ofstream output("symbol.txt");
-        semAnalyser.output(output);
+        ofstream symbolOutput("symbol.txt");
+        semAnalyser.output(symbolOutput);
     }
-
     return 0;
 }
