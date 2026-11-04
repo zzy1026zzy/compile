@@ -16,6 +16,7 @@ add_executable(Compiler
     midend/symbol.cpp
     midend/symbolList.cpp
     midend/smeAnalyzer.cpp
+    midend/irBuilder.cpp
 )
 
 target_include_directories(Compiler PRIVATE
@@ -23,3 +24,7 @@ target_include_directories(Compiler PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/frontend
     ${CMAKE_CURRENT_SOURCE_DIR}/midend
 )
+
+if(MSVC)
+    target_compile_options(Compiler PRIVATE /utf-8)
+endif()

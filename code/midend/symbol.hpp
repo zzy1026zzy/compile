@@ -43,6 +43,7 @@ namespace midend {
     class Symbol;
     bool isSameType(Symbol& sym1, Symbol& sym2);
 
+    class Value;
     class Symbol {
     public:
         // Symbol构造函数
@@ -50,6 +51,11 @@ namespace midend {
             bool is_func, bool is_const, bool is_static, bool is_array);
         SymbolType makeSymbolType();
 
+        // LLVM IR, 绑定变量地址
+        void setIRValue(shared_ptr<Value> value);
+        shared_ptr<Value> getIRValue() const;
+
+        // Symbol类的getter方法
         const string& getName() const;
         int getDeclLine() const;
         BType getBType() const;
@@ -60,17 +66,18 @@ namespace midend {
         bool isArray() const;
 
     private:
-        // 基本属性
         string name; 
         int declLine;
 
-        // 特殊属性
         BType bType;
         bool is_func;
         bool is_const;
         bool is_static;
         bool is_array;
         SymbolType symbolType;
+
+        //LLVM IR 绑定变量
+        shared_ptr<Value> irValue;
     };
 
     class FuncSymbol : public Symbol {

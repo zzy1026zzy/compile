@@ -50,6 +50,16 @@ namespace midend {
         return symbolType;
     }
 
+    // LLVM IR, 绑定变量地址
+    void Symbol::setIRValue(shared_ptr<Value> value) {
+        irValue = move(value);
+    }
+
+    shared_ptr<Value> Symbol::getIRValue() const {
+        return irValue;
+    }
+
+    // Symbol类的getter方法
     const string& Symbol::getName() const {
         return name;
     }

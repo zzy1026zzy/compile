@@ -1,4 +1,6 @@
 #include <string>
+#include <string_view>
+#include <ostream>
 #include "tokenTable.hpp"
 using namespace std;
 

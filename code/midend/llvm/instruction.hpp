@@ -1,0 +1,55 @@
+#pragma once
+
+#include <vector>
+#include <string>
+#include <cstddef>
+#include <memory>
+#include "value.hpp"
+
+using namespace std;
+
+namespace midend {
+
+    enum class Opcode {
+        // 算术运算
+        Add,
+        Sub,
+        Mul,
+        Div,
+
+        // llvm IR指令
+        Globle,
+        Alloca,
+        Load,
+        Store,
+        Ret,
+        Br,
+        Call
+    };
+
+    // Instruction类：表示LLVM IR中的指令
+    class Instruction : public Value {
+    public:
+        Opcode opcode;
+        vector<ValuePtr> operands;
+        string ref() const override;       // 例如 "%0"
+        string toString() const override;  // 例如 "%0 = add i32 %1, %2"
+    };
+
+    // BasicBlock类：表示基本块
+    class BasicBlock : public Value {
+    public:
+        vector<shared_ptr<Instruction>> instructions;
+        string ref() const;
+    };
+
+    // Function类：表示函数
+    class Function : public Value {
+    public:
+        vector<Argument> FuncFParams;
+        vector<shared_ptr<BasicBlock>> basicBlocks;
+        Type returnType;
+        string ref() const;
+    };
+
+}

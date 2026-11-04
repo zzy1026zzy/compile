@@ -70,6 +70,7 @@ namespace frontend {
         void addChild(Nodeptr child);
         const vector<Nodeptr>& getChildren() const;
         Node& getChild(int index);
+        const Node& getChild(int index) const;
         Token node2token() const;
 
         virtual void output(ostream& os) const;

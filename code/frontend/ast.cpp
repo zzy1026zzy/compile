@@ -30,6 +30,12 @@ namespace frontend {
         }
         return *children[index];
     }
+    const Node& Node::getChild(int index) const {
+        if(index < 0 || index >= children.size()) {
+            throw runtime_error("Index out of bounds in Node::getChild");
+        }
+        return *children[index];
+    }
 
     Token Node::node2token() const {
         if(type != NodeType::TOKEN_NODE) {

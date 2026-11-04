@@ -27,6 +27,8 @@ namespace midend {
         explicit SemAnalyser(shared_ptr<SymbolList> symbolList);
         void analyze(Node& node);
         void analyzeChildren(Node& node);
+        // llvm:添加读取接口
+        const vector<shared_ptr<SymbolList>>& getAllScopes() const;
 
     private:
         // scope管理

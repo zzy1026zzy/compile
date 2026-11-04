@@ -1,0 +1,52 @@
+#pragma once
+
+#include <vector>
+#include <string>
+#include <cstddef>
+#include <memory>
+#include "type.hpp"
+
+using namespace std;
+
+namespace midend {
+    class Value;
+    class Instruction;
+    using ValuePtr = shared_ptr<Value>;
+
+    // Value类：LLVM IR中的可引用的值，包括常量、变量、函数等
+    class Value {
+    public:
+        Type type;
+        string name;
+        virtual string ref() const = 0; 
+        virtual string toString() const = 0;
+        virtual ~Value() = default;
+    };
+
+    // ConstantInt类：表示整数常量
+    class ConstantInt : public Value {
+    public:
+        int value;
+        string ref() const;
+    };
+
+    // ConstantChar类：表示字符常量
+    class ConstantChar : public Value {
+    public:
+        char value;
+        string ref() const;
+    };
+    
+    // Argument类：表示函数参数
+    class Argument : public Value {
+    public:
+        int index;
+        string ref() const;
+    };
+
+    // GlobalVariable类：表示全局变量
+    class GlobalVariable : public Value {
+    public:
+        string ref() const;
+    };
+}

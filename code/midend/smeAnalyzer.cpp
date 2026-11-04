@@ -1,6 +1,7 @@
 
 #include <vector>
 #include <string>
+#include <string_view>
 #include <cstddef>
 #include <unordered_map>
 
@@ -72,6 +73,10 @@ namespace midend {
         for (const auto& child : node.getChildren()) {
             analyze(*child);
         }
+    }
+
+    const vector<shared_ptr<SymbolList>>& SemAnalyser::getAllScopes() const {
+        return allScopes;
     }
 
     // scope管理

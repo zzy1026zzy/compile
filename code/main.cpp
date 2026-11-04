@@ -4,6 +4,7 @@
 #include <algorithm>
 #include "frontend/parser.hpp"
 #include "midend/smeAnalyzer.hpp"
+#include "midend/irBuilder.hpp"
 #include "error.hpp"
 
 using namespace std;
@@ -48,6 +49,7 @@ int main() {
         for (const auto& error : errors) {
             output << error.getLineNum() << " " << error.getErrorType() << endl;
         }
+        return 0;
     }
     else {
         // 词法分析输出
@@ -66,5 +68,13 @@ int main() {
         ofstream symbolOutput("symbol.txt");
         semAnalyser.output(symbolOutput);
     }
+
+    // 调用IRBuilder，完成LLVM IR生成
+    midend::IRBuilder builder(semAnalyser.getAllScopes());
+    builder.build(*ast);
+
+    std::ofstream irOutput("llvm_ir.txt");
+    irOutput << builder.getModule().toString();
+    
     return 0;
 }
