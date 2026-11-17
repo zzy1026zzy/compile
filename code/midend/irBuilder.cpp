@@ -30,7 +30,7 @@ namespace midend {
         return module;
     }
 
-    // 辅助创建llvm类
+    // ------------生成LLVM IR的工具函数------------
     shared_ptr<Function> IRBuilder::createFunc(const frontend::Node& node) {
         auto function = make_shared<Function>();
         if (node.getType() == NodeType::MAIN_FUNC_DEF) {
@@ -59,7 +59,7 @@ namespace midend {
         return to_string(nextValueId++);
     }
 
-    // 生成LLVM IR的辅助函数
+    // ------------生成LLVM IR的核心函数------------
     void IRBuilder::emitFunc(const frontend::Node& node) {
         // 创建function对象，添加到module.functions
         auto function = make_shared<Function>();
@@ -68,6 +68,7 @@ namespace midend {
         
         // 更新curFunction和curBlock
         curFunction = function;
+        nextValueId = 0;
         auto entry = make_shared<BasicBlock>();
         entry->name = "entry";
         curFunction->basicBlocks.push_back(entry);
@@ -148,6 +149,26 @@ namespace midend {
     }
     
     void IRBuilder::emitStmt(const frontend::Node& node) {
+        // return [Exp]; 
+        if (node.getChild(0).getType() == NodeType::TOKEN_NODE &&
+            node.getChild(0).node2token().getType() == frontend::TokenType::RETURNTK) {
+
+            auto retInst = make_shared<Instruction>();
+            retInst->opcode = Opcode::Ret;
+            retInst->type = curFunction->returnType;
+
+            // return可能包含Exp子节点
+            for (const auto& childPtr : node.getChildren()) {
+                if (childPtr->getType() == NodeType::EXP) {
+                    retInst->operands.push_back(emitExp(*childPtr));
+                    break;
+                }
+            }
+            curBlock->instructions.push_back(retInst);
+            return;
+        }
+
+        // Exp;
         for (const auto& childPtr : node.getChildren()) {
             auto& child = *childPtr;
             if(child.getType() == NodeType::EXP) {
@@ -190,6 +211,12 @@ namespace midend {
 
             case NodeType::PRIMARY_EXP:
                 return emitExp(node.getChild(0));
+
+            case NodeType::UNARY_EXP:
+                if (node.getChildren().size() == 1) {
+                    return emitExp(node.getChild(0));
+                }
+                return nullptr;
 
             case NodeType::ADD_EXP:
                 return emitAddExp(node);

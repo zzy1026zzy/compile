@@ -14,43 +14,54 @@ namespace midend {
         return "%" + name;
     }
 
+    string BasicBlock::ref() const {
+        return "%" + name;
+    }
+
+    string Function::ref() const {
+        return "@" + name;
+    }
+
     string Instruction::toString() const {
-        string result = ref() + " = ";
         switch (opcode) {
             case Opcode::Add:
-                result += "add ";
-                break;
             case Opcode::Sub:
-                result += "sub ";
-                break;
             case Opcode::Mul:
-                result += "mul ";
-                break;
-            case Opcode::Div:
-                result += "div ";
-                break;
-            case Opcode::Globle:
-                result += "globle ";
-                break;
+            case Opcode::Div: {
+                const char* operation = opcode == Opcode::Add ? "add" :
+                                        opcode == Opcode::Sub ? "sub" :
+                                        opcode == Opcode::Mul ? "mul" : "sdiv";
+                return ref() + " = " + operation + " " + type.toString() + " " +
+                    operands[0]->ref() + ", " + operands[1]->ref();
+            }
             case Opcode::Alloca:
-                result += "alloca ";
-                break;
+                return ref() + " = alloca " + type.toString();
             case Opcode::Load:
-                result += "load ";
-                break;
-            case Opcode::Store:
-                result += "store ";
-                break;
+                return ref() + " = load " + type.toString() + ", ptr " + operands[0]->ref();
             case Opcode::Ret:
-                result += "ret ";
-                break;
-            case Opcode::Br:
-                result += "br ";
-                break;
-            case Opcode::Call:
-                result += "call ";
-                break;
+                if (operands.empty()) return "ret void";
+                return "ret " + type.toString() + " " + operands[0]->ref();
+            case Opcode::Store:
+                return "store " + type.toString() + " " + operands[0]->ref() +
+                    ", ptr " + operands[1]->ref();
+            
         }
+    }
+
+    string BasicBlock::toString() const {
+        string result = name + ":\n";
+        for (const auto& instruction : instructions) {
+            result += "  " + instruction->toString() + "\n";
+        }
+        return result;
+    }
+
+    string Function::toString() const {
+        string result = "define " + returnType.toString() + " " + ref() + "() {\n";
+        for (const auto& block : basicBlocks) {
+            result += block->toString();
+        }
+        result += "}\n";
         return result;
     }
 }

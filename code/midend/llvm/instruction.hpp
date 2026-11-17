@@ -9,7 +9,6 @@
 using namespace std;
 
 namespace midend {
-
     enum class Opcode {
         // 算术运算
         Add,
@@ -18,7 +17,6 @@ namespace midend {
         Div,
 
         // llvm IR指令
-        Globle,
         Alloca,
         Load,
         Store,
@@ -40,7 +38,8 @@ namespace midend {
     class BasicBlock : public Value {
     public:
         vector<shared_ptr<Instruction>> instructions;
-        string ref() const;
+        string ref() const override;
+        string toString() const override;
     };
 
     // Function类：表示函数
@@ -49,7 +48,8 @@ namespace midend {
         vector<Argument> FuncFParams;
         vector<shared_ptr<BasicBlock>> basicBlocks;
         Type returnType;
-        string ref() const;
+        string ref() const override;
+        string toString() const override;
     };
 
 }

@@ -19,7 +19,8 @@ namespace midend {
         Type type;
         string name;
         virtual string ref() const = 0; 
-        virtual string toString() const = 0;
+
+        virtual string toString() const { return ref(); }
         virtual ~Value() = default;
     };
 

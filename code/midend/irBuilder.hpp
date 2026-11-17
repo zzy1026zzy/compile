@@ -25,7 +25,7 @@ public:
     // 辅助创建llvm类
     shared_ptr<Function> createFunc(const frontend::Node& node);
 
-    // 生成LLVM IR的辅助函数
+    // ------------生成LLVM IR的辅助函数------------
     void emitFunc(const frontend::Node& node);
     void emitBlock(const frontend::Node& node);
     void emitDecl(const frontend::Node& node);

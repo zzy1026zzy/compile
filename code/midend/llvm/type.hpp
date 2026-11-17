@@ -1,9 +1,5 @@
 #pragma once
-
-#include <vector>
 #include <string>
-#include <cstddef>
-#include <memory>
 
 using namespace std;
 
@@ -20,7 +16,9 @@ namespace midend {
     
     class Type {
     public:
-        Kind kind;
-        int arraySize;
+        Kind kind = Kind::Void;
+        int arrSize = 0;
+
+        string toString() const;
     };
 }

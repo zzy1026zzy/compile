@@ -2,9 +2,9 @@
 
 #include <vector>
 #include <string>
-#include <cstddef>
 #include <memory>
 #include "value.hpp"
+#include "instruction.hpp"
 
 
 using namespace std;
@@ -15,6 +15,8 @@ namespace midend {
     public:
         vector<shared_ptr<GlobalVariable>> globalVariables;
         vector<shared_ptr<Function>> functions;
+
+        string toString() const;
     };
 
 }

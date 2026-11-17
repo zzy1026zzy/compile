@@ -17,6 +17,10 @@ add_executable(Compiler
     midend/symbolList.cpp
     midend/smeAnalyzer.cpp
     midend/irBuilder.cpp
+    midend/llvm/type.cpp
+    midend/llvm/value.cpp
+    midend/llvm/instruction.cpp
+    midend/llvm/module.cpp
 )
 
 target_include_directories(Compiler PRIVATE
