@@ -350,14 +350,19 @@ namespace midend {
         if (node.getChild(0).getType() == NodeType::UNARY_OP) {
             const auto op = node.getChild(0).getChild(0).node2token().getType();
             auto value = emitExp(node.getChild(1));
-            if (op == TokenType::PLUS) return value;
+
+            // '+' 加法直接返回 value
+            if (op == TokenType::PLUS) {
+                return value;
+            }
 
             auto zero = make_shared<ConstantInt>();
             zero->value = 0;
             zero->type = value->type;
-
             auto inst = make_shared<Instruction>();
             inst->name = newValueName();
+
+            // '-' 生成减法指令，0 - value
             if (op == TokenType::MINU) {
                 inst->opcode = Opcode::Sub;
                 inst->type = value->type;
@@ -365,8 +370,9 @@ namespace midend {
                 curBlock->instructions.push_back(inst);
                 return inst;
             }
+
+            // '!' 测试 x 是否为零，再把 i1 扩展成 int
             if (op == TokenType::NOT) {
-                // !x 测试 x 是否为零，再把 i1 扩展成 int。
                 inst->opcode = Opcode::IcmpEq;
                 inst->type.kind = Kind::Bool;
                 inst->operands = {value, zero};
@@ -397,7 +403,6 @@ namespace midend {
                 return symbol;
             }
         }
-        throw runtime_error("No visible IR symbol: " + name);
     }
 
     ValuePtr IRBuilder::emitAddExp(const frontend::Node& node) {

@@ -43,69 +43,62 @@ module.hpp	整个程序的容器，保存全局变量和函数，并提供遍历
 
 ### 指导书对照
 
-按 `doc/instruction/LLVM-2026.md` 阅读。
+按 [LLVM-2026.md](doc/instruction/LLVM-2026.md) 阅读。第二、三章的标量整数部分已验证并提交（`b186178`）。
 
-#### 第二章：主函数与常量表达式
+#### 第二章：主函数与常量表达式（已完成整数部分）
 
-- 要求实现：创建主函数和基本块，生成 return；处理数字、括号、一元正负号，以及 `+ - * / %`。
+- 要求实现：主函数、入口基本块、`return`，以及整数表达式。
 - 现有实现：
-    - `emitFunc()` 创建 Function 和入口 BasicBlock。
-    - `emitBlock()` 遍历语句；`emitStmt()` 生成 return。
-    - `emitExp()` 返回表达式的 Value，运算指令依次放入 `curBlock`。整数和二元 `+ - * /` 已接通。
-    - 一元正负号在 `UNARY_EXP` 中处理；取模增加 `srem` 指令。
-    - `evalConstExp()` 已支持括号和二元 `+ - * / %`，还要补一元正负号。
+    - `emitFunc()` 创建函数和入口基本块；`emitStmt()` 生成 `ret`。
+    - `emitExp()` 已处理括号、一元正负号和二元 `+ - * / %`；整数取模生成 `srem`。
+    - `evalConstExp()` 已支持整数括号、一元正负号和二元算术。全局初值在生成 IR 时直接求值；普通表达式可以先生成指令，之后再做常量折叠。
 
-例如指导书第二章“常量表达式”中的 `1+2+3*4`。放入 `int main(){ 1+2+3*4; return 0; }`，按当前不做常量折叠的方式生成：
+#### 第三章：全局变量与局部变量（已完成整数部分）
 
-```llvm
-define i32 @main() {
-entry:
-  %0 = add i32 1, 2
-  %1 = mul i32 3, 4
-  %2 = add i32 %0, %1
-  ret i32 0
-}
-```
-
-- `emitExp()` 先递归得到操作数：`1`、`2` 是 ConstantInt，`1+2` 生成第一条 add，返回该指令作为 Value。
-- 接着生成 `3*4`，再把前两条指令的结果作为最后一条 add 的操作数，三条指令依次存入 `curBlock->instructions`。
-- 这是表达式语句，算出的 15 不再使用；`emitStmt()` 最后追加 `ret i32 0`。如果同一表达式用于全局初值，例如 `int a=1+2+3*4;`，则由 `evalConstExp()` 直接算出 15，输出 `@a = global i32 15`。
-
-#### 第三章：全局变量与局部变量
-
-- 要求实现：全局变量及常量、局部变量及常量的声明和初始化；变量读取、赋值；按作用域找到正确的变量。
+- 要求实现：标量变量和常量的声明、初始化、读写与作用域查找。
 - 现有实现：
-    - `build()` 先处理全局声明，再处理函数。
-    - 全局变量用 `evalConstExp()` 算初值，保存为 GlobalVariable。
-    - 局部变量生成 alloca；初始化和赋值生成 store，读取生成 load。
-    - 创建存储后，通过 `symbol->setIRValue()` 把地址绑回符号。
-    - `emitDecl()` 接入 ConstDecl，公用emitDef。
-    - 嵌套 Block 进入对应 scope、处理内容、再退出。
-    - 符号表的用法
-      - 直接复用 `SemAnalyser::getAllScopes()`，不用重新生成语义符号表。
-      - 声明时从当前 scope 取 Symbol 并绑定地址；使用时查 Symbol，再取 `getIRValue()`。
-      - 完整 scope 已保存后面才声明的变量，需要记录当前已遇到的声明，查找时跳过尚未声明的同名符号。例如 `int a=1; int main(){ int x=a; int a=2; return 0; }` 中，x 应读取全局 a。
+    - `emitDecl()` 将 `VarDecl` 和 `ConstDecl` 交给 `emitDef()`；全局常量输出 `constant`，局部声明用 `alloca`，按需生成 `load` / `store`。
+    - 嵌套 `Block` 已接通 scope 的进入与退出。沿用 `SemAnalyser::getAllScopes()`，由 `visibleSymbols` 跳过后面才声明的同名符号。
 
-#### 第八章、第十一章：char 与显式类型转换
+#### 后续顺序
 
-- 要求实现：char 使用无符号 `i8`，算术结果仍为 char；int 与 char 混用必须显式强转。
-- 现有实现：
-    - 已有 `Kind::Char`、ConstantChar 和 i8 的分配、读取框架。
-    - `NUMBER` 仍统一调用 `stoi()`，强转也未生成指令，尚未完整支持 char。
-- 还需补充：
-    - 识别字符常量并解码转义。
-    - char 运算保留低 8 位，除法和取模用 `udiv/urem`。
-    - `(int)c` 生成 `zext i8 ... to i32`；`(char)i` 生成 `trunc i32 ... to i8`。
-    - `evalConstExp()` 同步支持字符和强转，例如 `(char)300` 得到 44。
-- 教程注意：
-    - 转换表的 `trunc ... to i32` 应为 `to i8`。
-    - 按今年文法，`char a = 255` 应写为 `char a = (char)255`，`c + 1` 应写为 `c + (char)1`。
+先做第八章和第十一章的**标量 char** → 第四章函数和基础 I/O → 第五、六章控制流 → 第七章数组和第十一章的**字符串初始化** → 第九、十章。第十二章的 Phi 和 SSA 放到后续优化，可先沿用 `alloca/load/store`。
 
-#### 后续章节
+1. **第八章、第十一章（标量）：字符常量与显式强转。**
+    - 现状：已有 `i8`、`ConstantChar`、`udiv/urem` 和 `zext` 输出；`NUMBER` 仍统一用 `stoi()`，显式强转和 char 的编译期求值未接通。
+    - 要求：解码字符和转义，生成 `i8` 常量；`(char)i` 用 `trunc i32 ... to i8`，`(int)c` 用 `zext i8 ... to i32`。编译期求值也要保留 `int/char` 的区别：char 运算后按 256 回绕，不做隐式整型提升。
+    - 验收（不用 I/O）：
 
-- 第四章：补函数形参、调用和输入输出。
-- 第五、六章：补条件判断、短路、循环和 break/continue。
-- 第七章：补一维数组、元素地址计算和数组传参；Type 需要保存元素类型和长度。
-- 第九、十、十一章：补 switch、静态局部变量和字符串初始化。静态局部变量使用唯一命名的全局存储，只初始化一次。
+      ```c
+      const char wrap = (char)255 + (char)1;
+      int main() {
+          char letter = 'A';
+          int n = 456;
+          char c = (char)n;
+          int x = (int)c;
+          return 0;
+      }
+      ```
 
-先补第二、三章的缺项，再接通 char 和强转，之后继续第四章。
+      全局 `wrap` 应为 `i8 0`，`letter` 初值为 `i8 65`，两次运行时转换应分别生成 `trunc` 和 `zext`，`x` 的值为 `200`。这个值能区分零扩展和错误的符号扩展。
+
+2. **第四章：函数的定义及调用。**
+    - 要求：先用 `FuncSymbol` 的形参信息生成签名，进入函数 scope 后绑定标量形参；生成用户函数的 `call`，有返回值的调用返回 Value，`void` 调用不产生结果。无显式 `return` 的 `void` 函数在可达的函数末尾补 `ret void`。
+    - 然后接运行时声明和基本 I/O：先 `get_int/put_int`，再接 `printf`，先求值所有实参，再拆成 `put_*` 调用；字符串输出的函数名以项目 `libsysy.h` 中的 `put_string` 为准。数组参数与 `%s` 留到数组阶段。
+    - 验收：`int inc(int x){ return x+1; } int main(){ int n=get_int(); put_int(inc(n)); return 0; }`。输入 `4`，输出 `5`。
+
+3. **第五、六章：条件、短路和循环。**
+    - 要求：先用 `icmp` 和 `br` 做 `if/else`，再令 `&&`、`||` 根据左边结果决定是否进入右边的块。随后给 `while` 建条件块、循环体和出口；`continue` 回条件块，`break` 去出口。每个基本块要以终结指令收尾。
+    - 第五章验收：定义 `int hit(){ put_int(9); return 1; }`，在 `main` 中执行 `if (1 || hit()) put_int(1);`，只输出 `1`，不会输出 `9`。
+    - 第六章验收：在 `main` 中执行 `int i=0; while(i<5){ i=i+1; if(i==2) continue; if(i==4) break; put_int(i); }`，输出 `13`。
+
+4. **第七章、第十一章（数组）：一维数组和字符串初值。**
+    - 要求：先支持 `[N x i32]`、`[N x i8]`、全局和局部数组初始化；把 `a[i]` 的地址计算放进 `emitLValAddress()`，生成 GEP 后仍用 `load/store`。接着接通数组传参，再支持 `char[]` / `const char[]` 的字符串字节初始化（短则补零，长则截断）。
+    - 数组验收：定义 `void set(int a[]){ a[1]=7; }`，在 `main` 中执行 `int a[3]={2}; set(a); printf("%d %d\n", a[1], a[2]);`，输出 `7 0`。
+    - 字符串验收：在 `main` 中执行 `char a[4]="ab"; char b[2]="abc"; printf("%s %d %c\n", a, (int)a[3], b[1]);`，输出 `ab 0 b`。`b` 没有结尾空字节，按元素验收，不用 `%s` 读取它。
+
+5. **第九、十章：switch 和静态局部变量。**
+    - 第九章：接通 `case/default`、没有 `break` 时的贯穿，以及 `switch` 与循环嵌套时的跳转目标。验收：`switch(1){case 1: put_int(1); case 2: put_int(2); break; default: put_int(9);}`，输出 `12`。
+    - 第十章：静态局部变量绑定到唯一命名的全局存储；初值只设一次，再次调用保留状态。验收：定义 `int next(){ static int n; n=n+1; return n; }`，在 `main` 中依次执行 `put_int(next()); put_int(next());`，输出 `12`。
+
+除第一段完整样例外，验收片段放进 `int main()`，末尾补 `return 0;`；辅助函数定义放在 `main` 前。以上为后续功能完成时的预期结果。
