@@ -6,6 +6,25 @@
 using namespace std;
 using namespace frontend;
 
+namespace {
+    int decodeCharLiteral(const string& word) {
+        if (word.size() == 3) {
+            return static_cast<unsigned char>(word[1]);
+        }
+        if (word.size() == 4 && word[1] == '\\') {
+            switch (word[2]) {
+                case 'n': return '\n';
+                case 't': return '\t';
+                case 'r': return '\r';
+                case '0': return '\0';
+                case '\\': return '\\';
+                case '\'': return '\'';
+            }
+        }
+        throw runtime_error("Unsupported character literal: " + word);
+    }
+}
+
 namespace midend {
     
     void IRBuilder::build(const frontend::Node& root) {
@@ -57,8 +76,8 @@ namespace midend {
         return function;
     }
 
-    // 用于计算常量表达式的值，返回int类型
-    int IRBuilder::evalConstExp(const frontend::Node& node) {
+    // 用于计算常量表达式的值，返回ConstExpResult类型
+    ConstExpResult IRBuilder::evalConstExp(const frontend::Node& node) {
         switch(node.getType()) {
             case NodeType::EXP:
             case NodeType::CONST_EXP:
@@ -66,16 +85,44 @@ namespace midend {
 
             case NodeType::UNARY_EXP: {
                 const auto& first = node.getChild(0);
+                // UnaryExp → PrimaryExp
                 if (node.getChildren().size() == 1) {
                     return evalConstExp(first);
                 }
+
+                // UnaryExp → UnaryOp UnaryExp
                 if (first.getType() == NodeType::UNARY_OP) {
-                    const auto op = first.getChild(0).node2token().getType();
-                    if (op == TokenType::PLUS || op == TokenType::MINU) {
-                        const int value = evalConstExp(node.getChild(1));
-                        return op == TokenType::PLUS ? value : -value;
+                    auto result = evalConstExp(node.getChild(1));
+                    auto op = first.getChild(0).node2token().getType();
+                    if (op == TokenType::PLUS) {
+                        return result;
+                    } 
+                    else if (op == TokenType::MINU) {
+                        result.value = -result.value;
+                        if (result.kind == Kind::Char) {
+                            // 保证结果在0-255范围内
+                            result.value = static_cast<unsigned>(result.value) & 0xFF; 
+                        }
+                        return result;
                     }
                 }
+
+                // UnaryExp → '(' BType ')' UnaryExp
+                if (node.getChildren().size() == 4 &&
+                    node.getChild(1).getType() == NodeType::BTYPE) {
+                    auto result = evalConstExp(node.getChild(3)); // 被转换的表达式
+                    auto type = node.getChild(1).getChild(0).node2token().getType();
+
+                    if (type == TokenType::CHARTK) {
+                        result.value = result.value & 0xff;
+                        result.kind = Kind::Char;
+                    } 
+                    else {
+                        result.kind = Kind::Integer;
+                    }
+                    return result;
+                }
+                break;
             }
 
             case NodeType::PRIMARY_EXP:
@@ -87,10 +134,13 @@ namespace midend {
             
             case NodeType::ADD_EXP:
             case NodeType::MUL_EXP: {
-                int result = evalConstExp(node.getChild(0));
+                const auto lhs = evalConstExp(node.getChild(0));
+                int result = lhs.value;
+                Kind resultType = lhs.kind;
+                
                 for (int i = 1; i < node.getChildren().size(); i += 2) {
                     const auto op = node.getChild(i).node2token().getType();
-                    const int rhs = evalConstExp(node.getChild(i + 1));
+                    const int rhs = evalConstExp(node.getChild(i + 1)).value;
                     switch (op) {
                         case TokenType::PLUS: result += rhs; break;
                         case TokenType::MINU: result -= rhs; break;
@@ -98,16 +148,23 @@ namespace midend {
                         case TokenType::DIV:  result /= rhs; break;
                         case TokenType::MOD:  result %= rhs; break;
                     }
+                    if (resultType == Kind::Char) {
+                        result &= 0xFF; // 保证结果在0-255范围内
+                    }
                 }
-                return result;
+                
+                return ConstExpResult{result, resultType};
             }
 
-            case NodeType::NUMBER:
-                return stoi(node.getChild(0).node2token().getWord());
-
-            default:
-                throw runtime_error("Unsupported ConstExp node type");
+            case NodeType::NUMBER: {
+                const auto token = node.getChild(0).node2token();
+                if (token.getType() == TokenType::INTCON) {
+                    return {stoi(token.getWord()), Kind::Integer};
+                }
+                return {decodeCharLiteral(token.getWord()), Kind::Char};
+            }
         }
+        throw runtime_error("Unsupported constant expression");
     }
 
     string IRBuilder::newValueName() {
@@ -131,7 +188,7 @@ namespace midend {
 
         // 进入符号作用域
         enterScope();
-        const Node& body = node.getChild(node.getChildren().size() - 1);
+        const Node& body = *node.getChildren().back();
         emitBlock(body);
         exitScope();
 
@@ -204,7 +261,7 @@ namespace midend {
             globalVar->isConstant = isConst;
             globalVar->type.kind = (symbol->getBType() == BType::INT) ? 
                                     Kind::Integer : Kind::Char;
-            globalVar->initValue = initExp ? evalConstExp(*initExp) : 0;
+            globalVar->initValue = initExp ? evalConstExp(*initExp).value : 0;
 
             module.globalVariables.push_back(globalVar);
             symbol->setIRValue(globalVar);
@@ -226,7 +283,7 @@ namespace midend {
                 if (isConst) {
                     auto initial = make_shared<ConstantInt>();
                     initial->type = allocaInst->type;
-                    initial->value = evalConstExp(*initExp);
+                    initial->value = evalConstExp(*initExp).value;
                     initVal = initial;
                 } else {
                     initVal = emitExp(*initExp);
@@ -300,11 +357,16 @@ namespace midend {
             } 
 
             case NodeType::NUMBER: {
-                auto value = make_shared<ConstantInt>();
-                value->type.kind = Kind::Integer;
-                value->name = node.getChild(0).node2token().getWord();
-                value->value = stoi(value->name);
-                return value;
+                const auto token = node.getChild(0).node2token();
+                auto constant = make_shared<ConstantInt>();
+                if (token.getType() == TokenType::INTCON) {
+                    constant->value = stoi(token.getWord());
+                    constant->type.kind = Kind::Integer;
+                } else {
+                    constant->value = decodeCharLiteral(token.getWord());
+                    constant->type.kind = Kind::Char;
+                }
+                return constant;
             }
 
             // 表达式中使用 LVal：从变量地址读取值，生成 load 指令
@@ -346,11 +408,11 @@ namespace midend {
         if (node.getChildren().size() == 1) {
             return emitExp(node.getChild(0));
         }
+
         // UnaryExp → UnaryOp UnaryExp
         if (node.getChild(0).getType() == NodeType::UNARY_OP) {
             const auto op = node.getChild(0).getChild(0).node2token().getType();
             auto value = emitExp(node.getChild(1));
-
             // '+' 加法直接返回 value
             if (op == TokenType::PLUS) {
                 return value;
@@ -387,6 +449,27 @@ namespace midend {
                 return result;
             }
         }
+
+        // UnaryExp → '(' BType ')' UnaryExp
+        if (node.getChildren().size() == 4 &&
+            node.getChild(1).getType() == NodeType::BTYPE) {
+            auto value = emitExp(node.getChild(3));   // 先生成被转换的值
+            auto token = node.getChild(1).getChild(0).node2token().getType();
+            Kind target = (token == TokenType::CHARTK) ? Kind::Char : Kind::Integer;
+
+            if (value->type.kind == target) {
+                return value;
+            }
+
+            // Char转Int用Zext，Int转Char用Trunc
+            auto inst = make_shared<Instruction>();
+            inst->opcode = (target == Kind::Char) ? Opcode::Trunc : Opcode::Zext;
+            inst->type.kind = target; 
+            inst->name = newValueName();
+            inst->operands = {value}; 
+            curBlock->instructions.push_back(inst);
+            return inst;
+        }
         return nullptr;
     }
 
@@ -403,6 +486,7 @@ namespace midend {
                 return symbol;
             }
         }
+        throw runtime_error("No visible IR symbol: " + name);
     }
 
     ValuePtr IRBuilder::emitAddExp(const frontend::Node& node) {

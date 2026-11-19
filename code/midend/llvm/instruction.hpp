@@ -18,8 +18,6 @@ namespace midend {
         Srem,
         Udiv,
         Urem,
-        IcmpEq,
-        Zext,
 
         // llvm IR指令
         Alloca,
@@ -27,7 +25,10 @@ namespace midend {
         Store,
         Ret,
         Br,
-        Call
+        Call,
+        IcmpEq,
+        Zext,
+        Trunc,
     };
 
     // Instruction类：表示LLVM IR中的指令

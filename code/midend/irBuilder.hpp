@@ -14,6 +14,10 @@ using namespace std;
 using namespace frontend;
 
 namespace midend {
+struct ConstExpResult {
+    int value;
+    Kind kind;
+};
 
 class IRBuilder {
 public:
@@ -24,7 +28,7 @@ public:
     
     // ------------生成LLVM IR的工具函数------------
     shared_ptr<Function> createFunc(const frontend::Node& node);
-    int evalConstExp(const frontend::Node& node);
+    ConstExpResult evalConstExp(const frontend::Node& node);
 
     // ------------生成LLVM IR的核心函数------------
     void emitFunc(const frontend::Node& node);

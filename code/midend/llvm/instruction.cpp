@@ -2,6 +2,7 @@
 
 #include "value.hpp"
 #include "instruction.hpp"
+#include <stdexcept>
 
 using namespace std;
 
@@ -40,11 +41,15 @@ namespace midend {
                 return ref() + " = " + operation + " " + type.toString() + " " +
                     operands[0]->ref() + ", " + operands[1]->ref();
             }
+            
             case Opcode::IcmpEq:
                 return ref() + " = icmp eq " + operands[0]->type.toString() + " " +
                     operands[0]->ref() + ", " + operands[1]->ref();
             case Opcode::Zext:
                 return ref() + " = zext " + operands[0]->type.toString() + " " +
+                    operands[0]->ref() + " to " + type.toString();
+            case Opcode::Trunc:
+                return ref() + " = trunc " + operands[0]->type.toString() + " " +
                     operands[0]->ref() + " to " + type.toString();
             case Opcode::Alloca:
                 return ref() + " = alloca " + type.toString();
@@ -58,6 +63,7 @@ namespace midend {
                     ", ptr " + operands[1]->ref();
             
         }
+        throw std::runtime_error("Unsupported IR opcode");
     }
 
     string BasicBlock::toString() const {
