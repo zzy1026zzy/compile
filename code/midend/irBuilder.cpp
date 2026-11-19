@@ -1,6 +1,7 @@
 #pragma once
 
 #include "irBuilder.hpp"
+#include <stdexcept>
 
 using namespace std;
 using namespace frontend;
@@ -11,6 +12,7 @@ namespace midend {
         // 初始化作用域
         cur_scope_num = 1; 
         curScope = allScope[0];
+        visibleSymbols.clear();
 
         for(const auto& childPtr : root.getChildren()) {
             if(childPtr->getType() == NodeType::DECL) {
@@ -55,6 +57,59 @@ namespace midend {
         return function;
     }
 
+    // 用于计算常量表达式的值，返回int类型
+    int IRBuilder::evalConstExp(const frontend::Node& node) {
+        switch(node.getType()) {
+            case NodeType::EXP:
+            case NodeType::CONST_EXP:
+                return evalConstExp(node.getChild(0));
+
+            case NodeType::UNARY_EXP: {
+                const auto& first = node.getChild(0);
+                if (node.getChildren().size() == 1) {
+                    return evalConstExp(first);
+                }
+                if (first.getType() == NodeType::UNARY_OP) {
+                    const auto op = first.getChild(0).node2token().getType();
+                    if (op == TokenType::PLUS || op == TokenType::MINU) {
+                        const int value = evalConstExp(node.getChild(1));
+                        return op == TokenType::PLUS ? value : -value;
+                    }
+                }
+            }
+
+            case NodeType::PRIMARY_EXP:
+                // PrimaryExp → '(' Exp ')' | Number | LVal
+                if (node.getChildren().size() == 3) {
+                    return evalConstExp(node.getChild(1));
+                }
+                return evalConstExp(node.getChild(0));
+            
+            case NodeType::ADD_EXP:
+            case NodeType::MUL_EXP: {
+                int result = evalConstExp(node.getChild(0));
+                for (int i = 1; i < node.getChildren().size(); i += 2) {
+                    const auto op = node.getChild(i).node2token().getType();
+                    const int rhs = evalConstExp(node.getChild(i + 1));
+                    switch (op) {
+                        case TokenType::PLUS: result += rhs; break;
+                        case TokenType::MINU: result -= rhs; break;
+                        case TokenType::MULT: result *= rhs; break;
+                        case TokenType::DIV:  result /= rhs; break;
+                        case TokenType::MOD:  result %= rhs; break;
+                    }
+                }
+                return result;
+            }
+
+            case NodeType::NUMBER:
+                return stoi(node.getChild(0).node2token().getWord());
+
+            default:
+                throw runtime_error("Unsupported ConstExp node type");
+        }
+    }
+
     string IRBuilder::newValueName() {
         return to_string(nextValueId++);
     }
@@ -87,13 +142,14 @@ namespace midend {
 
     void IRBuilder::emitBlock(const frontend::Node& node) {
         for (const auto& childPtr : node.getChildren()) {
+            // 获取Blockitem
             auto& child = *childPtr;
             if(child.getType() != NodeType::BLOCK_ITEM) {
                 continue;
             }
             auto& item = child.getChild(0);
 
-            // 遍历block_item的子节点，分别处理DECL和STMT
+            // 遍历Blockitem的子节点，分别处理DECL和STMT
             if(item.getType() == NodeType::DECL) {
                 emitDecl(item);
             } 
@@ -104,52 +160,89 @@ namespace midend {
     }
 
     void IRBuilder::emitDecl(const frontend::Node& node) {
+        // Decl → ConstDecl | VarDecl
+        // 遍历Decl的子节点，处理ConstDecl和VarDecl
         for (const auto& childPtr : node.getChildren()) {
             auto& child = *childPtr;
-            if(child.getType() != NodeType::VAR_DECL) {
-                continue;
-            }
-            // VAR_DECL一个或多个VAR_DEF
-            for (const auto& varDefPtr : child.getChildren()) {
-                auto& varDef = *varDefPtr;
-                if(varDef.getType() != NodeType::VAR_DEF) {
+            for (const auto& defPtr : child.getChildren()) {
+                auto& def = *defPtr;
+                if(def.getType() != NodeType::VAR_DEF &&
+                    def.getType() != NodeType::CONST_DEF) {
                     continue;
                 }
-                // VAR_DEF: 标识符 + 可选初始化值
-                emitVarDef(varDef);
+                emitDef(def);
             }
         }
     }
-
-    void IRBuilder::emitVarDef(const frontend::Node& node) {
-        // TODO: 处理初始化值和 CONST_DECL
+    
+    // VarDef → Ident [ '[' ConstExp ']' ] [ '=' InitVal ]
+    // ConstDef → Ident [ '[' ConstExp ']' ] '=' ConstInitVal
+    void IRBuilder::emitDef(const frontend::Node& node) {
         string name = node.getChild(0).node2token().getWord();
-        auto symbol = curScope->findSymbol(name);
+        auto symbol = curScope->findCurSymbol(name);
+        visibleSymbols.insert(symbol.get());
+
+        // 区分VarDef和ConstDef
+        const bool isConst = symbol->isConst();
+        const auto initKind = isConst ? NodeType::CONST_INIT_VAL
+                                      : NodeType::INIT_VAL;
+
+        // 获取InitExp
+        const frontend::Node* initExp = nullptr;
+        for(const auto& childPtr : node.getChildren()) {
+            if(childPtr->getType() == initKind) {
+                initExp = &childPtr->getChild(0);
+                break;
+            }
+        }
 
         // 区分全局变量和局部变量
         if(curScope->getScopeNum() == 1) {
             // 全局变量: Globle指令
             auto globalVar = make_shared<GlobalVariable>();
             globalVar->name = name;
+            globalVar->isConstant = isConst;
             globalVar->type.kind = (symbol->getBType() == BType::INT) ? 
                                     Kind::Integer : Kind::Char;
+            globalVar->initValue = initExp ? evalConstExp(*initExp) : 0;
+
             module.globalVariables.push_back(globalVar);
             symbol->setIRValue(globalVar);
         } 
         else {
             // 局部变量: alloca指令
             auto allocaInst = make_shared<Instruction>();
-            allocaInst->name = name;
+            allocaInst->name = newValueName();
             allocaInst->opcode = Opcode::Alloca;
             allocaInst->type.kind = (symbol->getBType() == BType::INT) ? 
                                     Kind::Integer : Kind::Char;
+
             curBlock->instructions.push_back(allocaInst);
             symbol->setIRValue(allocaInst);
+
+            // 如果有初始化值，生成store指令
+            if (initExp != nullptr) {
+                ValuePtr initVal;
+                if (isConst) {
+                    auto initial = make_shared<ConstantInt>();
+                    initial->type = allocaInst->type;
+                    initial->value = evalConstExp(*initExp);
+                    initVal = initial;
+                } else {
+                    initVal = emitExp(*initExp);
+                }
+                auto storeInst = make_shared<Instruction>();
+                storeInst->opcode = Opcode::Store;
+                storeInst->type.kind = initVal->type.kind;
+                storeInst->operands = {initVal, allocaInst};
+
+                curBlock->instructions.push_back(storeInst);
+            }
         }
     }
     
     void IRBuilder::emitStmt(const frontend::Node& node) {
-        // return [Exp]; 
+        // 1. Stmt -> return [Exp]; 
         if (node.getChild(0).getType() == NodeType::TOKEN_NODE &&
             node.getChild(0).node2token().getType() == frontend::TokenType::RETURNTK) {
 
@@ -168,7 +261,28 @@ namespace midend {
             return;
         }
 
-        // Exp;
+        // 2. Stmt → LVal '=' Exp ';'
+        if (node.getChild(0).getType() == NodeType::LVAL) {
+            auto address = emitLValAddress(node.getChild(0));
+            auto value = emitExp(node.getChild(2));
+
+            auto storeInst = make_shared<Instruction>();
+            storeInst->opcode = Opcode::Store;
+            storeInst->type = value->type;
+            storeInst->operands = {value, address};
+            curBlock->instructions.push_back(storeInst);
+            return;
+        }
+
+        // 3. Stmt → Block
+        if (node.getChild(0).getType() == NodeType::BLOCK) {
+            enterScope();
+            emitBlock(node.getChild(0));
+            exitScope();
+            return;
+        }
+
+        // 4. Stmt → Exp ';'
         for (const auto& childPtr : node.getChildren()) {
             auto& child = *childPtr;
             if(child.getType() == NodeType::EXP) {
@@ -193,30 +307,28 @@ namespace midend {
                 return value;
             }
 
-            // LVal = Exp ; store指令
+            // 表达式中使用 LVal：从变量地址读取值，生成 load 指令
             case NodeType::LVAL: {
-                string name = node.getChild(0).node2token().getWord();
-                auto symbol = curScope->findSymbol(name);
-                auto address = symbol->getIRValue();
+                auto address = emitLValAddress(node);
 
                 auto loadInst = make_shared<Instruction>();
                 loadInst->opcode = Opcode::Load;
-                loadInst->operands.push_back(address);
-                loadInst->type.kind = (symbol->getBType() == BType::INT) ? 
-                                    Kind::Integer : Kind::Char;
+                loadInst->operands = {address};
+                loadInst->type = address->type;
                 loadInst->name = newValueName();
                 curBlock->instructions.push_back(loadInst);
                 return loadInst;
             }
 
+            // PrimaryExp → '(' Exp ')' | Number | LVal
             case NodeType::PRIMARY_EXP:
+                if (node.getChildren().size() == 3) {
+                    return emitExp(node.getChild(1));
+                }
                 return emitExp(node.getChild(0));
 
             case NodeType::UNARY_EXP:
-                if (node.getChildren().size() == 1) {
-                    return emitExp(node.getChild(0));
-                }
-                return nullptr;
+                return emitUnaryExp(node);
 
             case NodeType::ADD_EXP:
                 return emitAddExp(node);
@@ -227,6 +339,65 @@ namespace midend {
             default:
                 return nullptr;
         }
+    }
+
+    ValuePtr IRBuilder::emitUnaryExp(const frontend::Node& node) {
+        // UnaryExp → PrimaryExp
+        if (node.getChildren().size() == 1) {
+            return emitExp(node.getChild(0));
+        }
+        // UnaryExp → UnaryOp UnaryExp
+        if (node.getChild(0).getType() == NodeType::UNARY_OP) {
+            const auto op = node.getChild(0).getChild(0).node2token().getType();
+            auto value = emitExp(node.getChild(1));
+            if (op == TokenType::PLUS) return value;
+
+            auto zero = make_shared<ConstantInt>();
+            zero->value = 0;
+            zero->type = value->type;
+
+            auto inst = make_shared<Instruction>();
+            inst->name = newValueName();
+            if (op == TokenType::MINU) {
+                inst->opcode = Opcode::Sub;
+                inst->type = value->type;
+                inst->operands = {zero, value};
+                curBlock->instructions.push_back(inst);
+                return inst;
+            }
+            if (op == TokenType::NOT) {
+                // !x 测试 x 是否为零，再把 i1 扩展成 int。
+                inst->opcode = Opcode::IcmpEq;
+                inst->type.kind = Kind::Bool;
+                inst->operands = {value, zero};
+                curBlock->instructions.push_back(inst);
+
+                auto result = make_shared<Instruction>();
+                result->opcode = Opcode::Zext;
+                result->type.kind = Kind::Integer;
+                result->name = newValueName();
+                result->operands = {inst};
+                curBlock->instructions.push_back(result);
+                return result;
+            }
+        }
+        return nullptr;
+    }
+
+    // TODO: 数组在这里补 a[i] 的地址计算。
+    ValuePtr IRBuilder::emitLValAddress(const frontend::Node& node) {
+        string name = node.getChild(0).node2token().getWord();
+        return findVisibleSymbol(name)->getIRValue();
+    }
+
+    shared_ptr<Symbol> IRBuilder::findVisibleSymbol(const string& name) {
+        for (auto scope = curScope; scope; scope = scope->getParScope()) {
+            auto symbol = scope->findCurSymbol(name);
+            if (symbol && visibleSymbols.count(symbol.get())) {
+                return symbol;
+            }
+        }
+        throw runtime_error("No visible IR symbol: " + name);
     }
 
     ValuePtr IRBuilder::emitAddExp(const frontend::Node& node) {
@@ -257,7 +428,7 @@ namespace midend {
     }
 
     ValuePtr IRBuilder::emitMulExp(const frontend::Node& node) {
-        // MulExp: Mul 或 Div
+        // MulExp: Mul 或 Div 或 Rem
         ValuePtr result = emitExp(node.getChild(0));
         for (int i = 1; i < node.getChildren().size(); i += 2) {
             string op = node.getChild(i).node2token().getWord();
@@ -270,12 +441,27 @@ namespace midend {
             inst->operands.push_back(rhs);
             inst->name = newValueName();
             inst->type.kind = result->type.kind;
+
+            // 需要区分int有符号和char无符号的除法和取余
             if (op == "*") {
                 inst->opcode = Opcode::Mul;
             } 
             else if (op == "/") {
-                inst->opcode = Opcode::Div;
+                if (inst->type.kind == Kind::Integer) {
+                    inst->opcode = Opcode::Sdiv; // 使用有符号除法
+                } 
+                else {
+                    inst->opcode = Opcode::Udiv; // 使用无符号除法
+                }
             }            
+            else if (op == "%") {
+                if (inst->type.kind == Kind::Integer) {
+                    inst->opcode = Opcode::Srem; // 使用有符号取余
+                } 
+                else {
+                    inst->opcode = Opcode::Urem; // 使用无符号取余
+                }
+            }
 
             curBlock->instructions.push_back(inst);
             result = inst;
@@ -283,7 +469,7 @@ namespace midend {
         return result;
     }
 
-    // scope管理
+    // ------------scope管理----------------
     void IRBuilder::enterScope() {
         curScope = allScope.at(cur_scope_num++);
     }

@@ -22,4 +22,9 @@ namespace midend {
     string GlobalVariable::ref() const {
         return "@" + name;
     }
+
+    string GlobalVariable::toString() const {
+        return ref() + (isConstant ? " = constant " : " = global ") 
+            + type.toString() + " " + to_string(initValue);
+    }
 }

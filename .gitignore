@@ -11,3 +11,5 @@ tmp/
 /example-*/
 /doc/AI-use
 /doc/reference
+code/CMakePresets.json
+code/*.txt

@@ -14,7 +14,12 @@ namespace midend {
         Add,
         Sub,
         Mul,
-        Div,
+        Sdiv,
+        Srem,
+        Udiv,
+        Urem,
+        IcmpEq,
+        Zext,
 
         // llvm IR指令
         Alloca,

@@ -8,6 +8,7 @@ namespace midend {
         Void,
         Integer,
         Char,
+        Bool,
         Pointer,
         Array,
         Function,

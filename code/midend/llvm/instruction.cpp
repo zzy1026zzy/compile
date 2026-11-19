@@ -27,13 +27,25 @@ namespace midend {
             case Opcode::Add:
             case Opcode::Sub:
             case Opcode::Mul:
-            case Opcode::Div: {
+            case Opcode::Sdiv:
+            case Opcode::Srem:
+            case Opcode::Udiv:
+            case Opcode::Urem: {
                 const char* operation = opcode == Opcode::Add ? "add" :
                                         opcode == Opcode::Sub ? "sub" :
-                                        opcode == Opcode::Mul ? "mul" : "sdiv";
+                                        opcode == Opcode::Mul ? "mul" : 
+                                        opcode == Opcode::Sdiv ? "sdiv" :
+                                        opcode == Opcode::Srem ? "srem" :
+                                        opcode == Opcode::Udiv ? "udiv" : "urem";
                 return ref() + " = " + operation + " " + type.toString() + " " +
                     operands[0]->ref() + ", " + operands[1]->ref();
             }
+            case Opcode::IcmpEq:
+                return ref() + " = icmp eq " + operands[0]->type.toString() + " " +
+                    operands[0]->ref() + ", " + operands[1]->ref();
+            case Opcode::Zext:
+                return ref() + " = zext " + operands[0]->type.toString() + " " +
+                    operands[0]->ref() + " to " + type.toString();
             case Opcode::Alloca:
                 return ref() + " = alloca " + type.toString();
             case Opcode::Load:

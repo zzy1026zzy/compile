@@ -48,6 +48,9 @@ namespace midend {
     // GlobalVariable类：表示全局变量
     class GlobalVariable : public Value {
     public:
+        bool isConstant = false;
+        int initValue = 0; // 初始化值
         string ref() const;
+        string toString() const;
     };
 }
