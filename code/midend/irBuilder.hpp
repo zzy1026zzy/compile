@@ -29,6 +29,7 @@ public:
     // ------------生成LLVM IR的工具函数------------
     shared_ptr<Function> createFunc(const frontend::Node& node);
     ConstExpResult evalConstExp(const frontend::Node& node);
+    shared_ptr<Function> makeExternalFunc(const string& name);
 
     // ------------生成LLVM IR的核心函数------------
     void emitFunc(const frontend::Node& node);
@@ -39,6 +40,8 @@ public:
 
     ValuePtr emitExp(const frontend::Node& node);
     ValuePtr emitUnaryExp(const frontend::Node& node);
+    ValuePtr emitCall(const shared_ptr<Function>& function,
+                            const vector<ValuePtr>& args);
     ValuePtr emitAddExp(const frontend::Node& node);
     ValuePtr emitMulExp(const frontend::Node& node);
     ValuePtr emitLValAddress(const frontend::Node& node);
@@ -61,6 +64,7 @@ private:
     shared_ptr<SymbolList> curScope;
     int cur_scope_num = 1;
     std::unordered_set<const Symbol*> visibleSymbols;
+    void emitPrintf(const frontend::Node& node);
     shared_ptr<Symbol> findVisibleSymbol(const string& name);
 };
 

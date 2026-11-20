@@ -54,14 +54,36 @@ namespace midend {
             case Opcode::Alloca:
                 return ref() + " = alloca " + type.toString();
             case Opcode::Load:
-                return ref() + " = load " + type.toString() + ", ptr " + operands[0]->ref();
+                return ref() + " = load " + type.toString() + ", " + type.toString() + "* " + operands[0]->ref();
             case Opcode::Ret:
                 if (operands.empty()) return "ret void";
                 return "ret " + type.toString() + " " + operands[0]->ref();
             case Opcode::Store:
                 return "store " + type.toString() + " " + operands[0]->ref() +
-                    ", ptr " + operands[1]->ref();
-            
+                    ", " + type.toString() + "* " + operands[1]->ref();
+            case Opcode::Call: {
+                // 区分void和非void函数
+                if (type.kind == Kind::Void ) {
+                    string result;
+                    result = "call " + type.toString() + " " + operands[0]->ref() + "(";
+                    for (int i = 1; i < operands.size(); ++i) {
+                        result += operands[i]->type.toString() + " " + operands[i]->ref();
+                        if (i < operands.size() - 1) result += ", ";
+                    }
+                    result += ")";
+                    return result;
+                } 
+                else {
+                    string result = ref() + " = ";
+                    result += "call " + type.toString() + " " + operands[0]->ref() + "(";
+                    for (int i = 1; i < operands.size(); ++i) {
+                        result += operands[i]->type.toString() + " " + operands[i]->ref();
+                        if (i < operands.size() - 1) result += ", ";
+                    }
+                    result += ")";
+                    return result;
+                }
+            }   
         }
         throw std::runtime_error("Unsupported IR opcode");
     }
@@ -75,7 +97,17 @@ namespace midend {
     }
 
     string Function::toString() const {
-        string result = "define " + returnType.toString() + " " + ref() + "() {\n";
+        string result = "define " + returnType.toString() + " " + ref() + "(";
+        // 输出形参列表
+        for(int i = 0; i < FuncFParams.size(); i++) {
+            const auto& arg = FuncFParams[i];
+            result += arg.type.toString() + " " + arg.ref();
+            if (i < FuncFParams.size() - 1) {
+                result += ", ";
+            }
+        }
+        result += ") {\n";
+        // 函数体基本块
         for (const auto& block : basicBlocks) {
             result += block->toString();
         }

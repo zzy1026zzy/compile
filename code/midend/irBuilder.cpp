@@ -7,6 +7,22 @@ using namespace std;
 using namespace frontend;
 
 namespace {
+    // 辅助解析printf字符串
+    string decodeString(const string& word) {
+        string result;
+        for (int i = 1; i + 1 < word.size(); i++) {
+            if (word[i] == '\\' && i + 2 < word.size() && word[i + 1] == 'n') {
+                result += '\n';
+                i++;
+            } 
+            else {
+                result += word[i];
+            }
+        }
+        return result;
+    }
+
+    // 辅助解析字符字面量
     int decodeCharLiteral(const string& word) {
         if (word.size() == 3) {
             return static_cast<unsigned char>(word[1]);
@@ -52,6 +68,8 @@ namespace midend {
     }
 
     // ------------生成LLVM IR的工具函数------------
+
+    // FuncDef → FuncType Ident '(' [FuncFParams] ')' Block
     shared_ptr<Function> IRBuilder::createFunc(const frontend::Node& node) {
         auto function = make_shared<Function>();
         if (node.getType() == NodeType::MAIN_FUNC_DEF) {
@@ -71,6 +89,17 @@ namespace midend {
                 case BType::CHAR:
                     function->returnType.kind = Kind::Char;
                     break;
+            }
+
+            // 函数：把形参填进 LLVM-IR function 的 FuncFParams 
+            auto fuctionSymbol = static_pointer_cast<FuncSymbol>(symbol);
+            for(const auto& paramSymbol : fuctionSymbol->getParamSymbols()) {
+                Argument arg;
+                arg.name = paramSymbol->getName();
+                arg.type.kind = (paramSymbol->getBType() == BType::INT) ? 
+                                Kind::Integer : Kind::Char;
+                arg.index = function->FuncFParams.size();
+                function->FuncFParams.push_back(arg);
             }
         }
         return function;
@@ -171,25 +200,87 @@ namespace midend {
         return to_string(nextValueId++);
     }
 
+    // 函数：引入lbsysy外部函数，例如 get_int、put_int 等
+    shared_ptr<Function> IRBuilder::makeExternalFunc(const string& name) {
+        Kind retKind;
+        if (name == "get_int") {
+            retKind = Kind::Integer;
+        } 
+        else if (name == "get_char") {
+            retKind = Kind::Char;
+        } 
+        else if (name == "get_string" || name == "put_int" ||
+                name == "put_char" || name == "put_string") {
+            retKind = Kind::Void;
+        } 
+        else {
+            return nullptr;
+        }
+
+        auto func = make_shared<Function>();
+        func->name = name;
+        func->returnType.kind = retKind;
+        return func;
+    }
+
     // ------------生成LLVM IR的核心函数------------
+
+    // 函数定义：创建function对象，添加到module.functions
     void IRBuilder::emitFunc(const frontend::Node& node) {
-        // 创建function对象，添加到module.functions
-        auto function = make_shared<Function>();
-        function = createFunc(node);
+        auto function = createFunc(node);
         module.functions.push_back(function);
         
         // 更新curFunction和curBlock
         curFunction = function;
-        nextValueId = 0;
+        nextValueId = function->FuncFParams.size(); // 形参已经占用的编号
         auto entry = make_shared<BasicBlock>();
         entry->name = "entry";
         curFunction->basicBlocks.push_back(entry);
         curBlock = entry;
 
-        // 进入符号作用域
+        // 将函数加入visibleSymbols集合
+        if(node.getType() != NodeType::MAIN_FUNC_DEF) {
+            auto symbol = curScope->findSymbol(function->name);
+            symbol->setIRValue(function);
+            visibleSymbols.insert(symbol.get());
+        }
+
+        // FuncDef → FuncType Ident '(' [FuncFParams] ')' Block
         enterScope();
+        for (const auto& arg : curFunction->FuncFParams) {
+            auto symbol = curScope->findCurSymbol(arg.name);
+
+            // 生成alloca指令
+            auto allocaInst = make_shared<Instruction>();
+            allocaInst->opcode = Opcode::Alloca;
+            allocaInst->type = arg.type;
+            allocaInst->name = newValueName();
+            curBlock->instructions.push_back(allocaInst);
+
+            // 生成store指令
+            auto storeInst = make_shared<Instruction>();
+            storeInst->opcode = Opcode::Store;
+            storeInst->type = arg.type;
+            storeInst->operands = {make_shared<Argument>(arg), allocaInst};
+            curBlock->instructions.push_back(storeInst);
+            
+            symbol->setIRValue(allocaInst);
+            // 参数在进入函数作用域已经可见
+            visibleSymbols.insert(symbol.get());
+        }
         const Node& body = *node.getChildren().back();
         emitBlock(body);
+
+        // 如果是 void，且当前块为空或末尾还没有 Ret，就追加 ret void
+        if (curFunction->returnType.kind == Kind::Void) {
+            if (curBlock->instructions.empty() || 
+                curBlock->instructions.back()->opcode != Opcode::Ret) {
+                auto retInst = make_shared<Instruction>();
+                retInst->opcode = Opcode::Ret;
+                retInst->type.kind = Kind::Void;
+                curBlock->instructions.push_back(retInst);
+            }
+        }
         exitScope();
 
         // 清理curFunction和curBlock
@@ -339,13 +430,60 @@ namespace midend {
             return;
         }
 
-        // 4. Stmt → Exp ';'
+        // 4. Stmt → 'printf' '(' FormatString {',' Exp} ')' ';'
+        if (node.getChild(0).getType() == NodeType::TOKEN_NODE &&
+            node.getChild(0).node2token().getType() == TokenType::PRINTFTK) {
+            emitPrintf(node);
+            return;
+        }
+
+        // 5. Stmt → Exp ';'
         for (const auto& childPtr : node.getChildren()) {
             auto& child = *childPtr;
             if(child.getType() == NodeType::EXP) {
                 emitExp(child);
             }
             // 其他类型的语句处理可以在这里添加
+        }
+    }
+
+    void IRBuilder::emitPrintf(const frontend::Node& node) {
+        const auto format = decodeString(node.getChild(2).node2token().getWord());
+        vector<ValuePtr> args;
+        for (const auto& child : node.getChildren()) {
+            if (child->getType() == NodeType::EXP) {
+                args.push_back(emitExp(*child));
+            }
+        }
+
+        // printf的实现：遍历format字符串，遇到%时处理格式化输出，否则直接输出字符
+        const auto putInt = makeExternalFunc("put_int");
+        const auto putChar = makeExternalFunc("put_char");
+        int nextArg = 0;
+        for (int i = 0; i < format.size(); i++) {
+            if (format[i] == '%' && i + 1 < format.size()) {
+                const char spec = format[i + 1];
+                if (spec == 'd') {
+                    emitCall(putInt, {args.at(nextArg++)});
+                    i++;
+                    continue;
+                }
+                else if (spec == 'c') {
+                    emitCall(putChar, {args.at(nextArg++)});
+                    i++;
+                    continue;
+                }
+                else if (spec == 's') {
+                    // TODO: 处理 %s 的情况，需要实现数组支持
+                    throw runtime_error("printf %s requires array support");
+                }
+            }
+
+            // 处理普通字符，生成 put_char 调用
+            auto constant = make_shared<midend::ConstantInt>();
+            constant->value = static_cast<unsigned char>(format[i]);
+            constant->type.kind = Kind::Char;
+            emitCall(putChar, {constant});
         }
     }
 
@@ -372,7 +510,6 @@ namespace midend {
             // 表达式中使用 LVal：从变量地址读取值，生成 load 指令
             case NodeType::LVAL: {
                 auto address = emitLValAddress(node);
-
                 auto loadInst = make_shared<Instruction>();
                 loadInst->opcode = Opcode::Load;
                 loadInst->operands = {address};
@@ -470,10 +607,54 @@ namespace midend {
             curBlock->instructions.push_back(inst);
             return inst;
         }
+
+        // UnaryExp → Ident '(' [FuncRParams] ')'
+        // 函数调用的处理
+        if (node.getChildren().size() >= 3 &&
+            node.getChild(0).getType() == NodeType::TOKEN_NODE &&
+            node.getChild(0).node2token().getType() == TokenType::IDENFR) {
+
+            // 获取函数的llvm IR对象，检查是否是内置函数
+            string funcName = node.getChild(0).node2token().getWord();
+            auto function = makeExternalFunc(funcName);
+            if (!function) {
+                auto funcSymbol = findVisibleSymbol(funcName);
+                function = dynamic_pointer_cast<Function>(funcSymbol->getIRValue());
+            }
+
+            // 处理函数参数 FuncRParams
+            vector<ValuePtr> args;
+            if (node.getChildren().size() == 4) {
+                const auto& paramsNode = node.getChild(2);
+                for (const auto& paramPtr : paramsNode.getChildren()) {
+                    if (paramPtr->getType() == NodeType::EXP) {
+                        args.push_back(emitExp(*paramPtr));
+                    }
+                }
+            }
+
+            // 生成调用指令 Call
+            return emitCall(function, args);
+        }
         return nullptr;
     }
 
-    // TODO: 数组在这里补 a[i] 的地址计算。
+    ValuePtr IRBuilder::emitCall(const shared_ptr<Function>& function,
+                            const vector<ValuePtr>& args) {
+        // 生成调用指令 Call
+        auto inst = make_shared<Instruction>();
+        inst->opcode = Opcode::Call;
+        inst->type = function->returnType;
+        if (inst->type.kind != Kind::Void) {
+            inst->name = newValueName();
+        }
+        inst->operands.push_back(function);
+        inst->operands.insert(inst->operands.end(), args.begin(), args.end());
+        curBlock->instructions.push_back(inst);
+        return inst;
+    }
+
+    // 数组阶段再补 a[i] 的地址计算。
     ValuePtr IRBuilder::emitLValAddress(const frontend::Node& node) {
         string name = node.getChild(0).node2token().getWord();
         return findVisibleSymbol(name)->getIRValue();
