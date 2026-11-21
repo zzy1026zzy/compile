@@ -24,7 +24,22 @@ namespace midend {
     }
 
     string GlobalVariable::toString() const {
-        return ref() + (isConstant ? " = constant " : " = global ") 
-            + type.toString() + " " + to_string(initValue);
+        string result = ref() + (isConstant ? " = constant " : " = global ") 
+            + type.toString() + " ";
+
+        if(type.kind != Kind::IntArray && type.kind != Kind::CharArray) {
+            return result + to_string(initValue);
+        } 
+        
+        // 数组类型的初始化值
+        result += "[";
+        for (int i = 0; i < initValues.size(); ++i) {
+            if (i > 0) {
+                result += ", ";
+            }
+            result += initValues[i]->type.toString() + " " + initValues[i]->ref();
+        }
+        result += "]";
+        return result;
     }
 }

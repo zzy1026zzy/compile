@@ -36,6 +36,8 @@ public:
     void emitBlock(const frontend::Node& node);
     void emitDecl(const frontend::Node& node);
     void emitDef(const frontend::Node& node); // 包含了VarDef和ConstDef
+    void emitScalarDef(const frontend::Node& node);
+    void emitArrayDef(const frontend::Node& node);
     void emitStmt(const frontend::Node& node);
 
     ValuePtr emitExp(const frontend::Node& node);

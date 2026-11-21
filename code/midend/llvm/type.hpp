@@ -9,8 +9,13 @@ namespace midend {
         Integer,
         Char,
         Bool,
-        Pointer,
-        Array,
+        
+        // 区分数组的int和char类型
+        IntArray,
+        CharArray,
+        IntPtr,
+        CharPtr,
+
         Function,
         Label
     };
@@ -18,7 +23,7 @@ namespace midend {
     class Type {
     public:
         Kind kind = Kind::Void;
-        int arrSize = 0;
+        int arraySize = 0;
 
         string toString() const;
     };

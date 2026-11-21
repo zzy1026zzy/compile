@@ -29,6 +29,7 @@ namespace midend {
         IcmpEq,
         Zext,
         Trunc,
+        Gep     //计算地址
     };
 
     // Instruction类：表示LLVM IR中的指令

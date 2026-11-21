@@ -96,8 +96,15 @@ namespace midend {
             for(const auto& paramSymbol : fuctionSymbol->getParamSymbols()) {
                 Argument arg;
                 arg.name = paramSymbol->getName();
-                arg.type.kind = (paramSymbol->getBType() == BType::INT) ? 
-                                Kind::Integer : Kind::Char;
+                // 区分数组和非数组参数类型
+                if(paramSymbol->isArray()) {
+                    arg.type.kind = (paramSymbol->getBType() == BType::INT) ? 
+                                    Kind::IntPtr : Kind::CharPtr;
+                } 
+                else {
+                    arg.type.kind = (paramSymbol->getBType() == BType::INT) ? 
+                                    Kind::Integer : Kind::Char;
+                }
                 arg.index = function->FuncFParams.size();
                 function->FuncFParams.push_back(arg);
             }
@@ -250,6 +257,13 @@ namespace midend {
         for (const auto& arg : curFunction->FuncFParams) {
             auto symbol = curScope->findCurSymbol(arg.name);
 
+            // 数组形参直接获取地址，不需要生成alloca和store指令
+            if(symbol->isArray()) {
+                symbol->setIRValue(make_shared<Argument>(arg));
+                visibleSymbols.insert(symbol.get());
+                continue;
+            }
+
             // 生成alloca指令
             auto allocaInst = make_shared<Instruction>();
             allocaInst->opcode = Opcode::Alloca;
@@ -264,8 +278,8 @@ namespace midend {
             storeInst->operands = {make_shared<Argument>(arg), allocaInst};
             curBlock->instructions.push_back(storeInst);
             
-            symbol->setIRValue(allocaInst);
             // 参数在进入函数作用域已经可见
+            symbol->setIRValue(allocaInst);
             visibleSymbols.insert(symbol.get());
         }
         const Node& body = *node.getChildren().back();
@@ -330,16 +344,32 @@ namespace midend {
         auto symbol = curScope->findCurSymbol(name);
         visibleSymbols.insert(symbol.get());
 
+        // 在这里提前分流emitScalarDef和emitArrayDef，便于处理数组初始化
+        if(symbol->isArray()) {
+            emitArrayDef(node);
+        } 
+        else {
+            emitScalarDef(node);
+        }
+    }
+
+    void IRBuilder::emitScalarDef(const frontend::Node& node) {  
+        string name = node.getChild(0).node2token().getWord();
+        auto symbol = curScope->findCurSymbol(name);
+
         // 区分VarDef和ConstDef
         const bool isConst = symbol->isConst();
         const auto initKind = isConst ? NodeType::CONST_INIT_VAL
                                       : NodeType::INIT_VAL;
 
-        // 获取InitExp
+        // InitVal → Exp
         const frontend::Node* initExp = nullptr;
         for(const auto& childPtr : node.getChildren()) {
             if(childPtr->getType() == initKind) {
-                initExp = &childPtr->getChild(0);
+                if (childPtr->getChildren().size() == 1 &&
+                    childPtr->getChild(0).getType() == NodeType::EXP) {
+                    initExp = &childPtr->getChild(0);
+                }
                 break;
             }
         }
@@ -376,7 +406,8 @@ namespace midend {
                     initial->type = allocaInst->type;
                     initial->value = evalConstExp(*initExp).value;
                     initVal = initial;
-                } else {
+                } 
+                else {
                     initVal = emitExp(*initExp);
                 }
                 auto storeInst = make_shared<Instruction>();
@@ -385,6 +416,171 @@ namespace midend {
                 storeInst->operands = {initVal, allocaInst};
 
                 curBlock->instructions.push_back(storeInst);
+            }
+        }
+    }
+
+    void IRBuilder::emitArrayDef(const frontend::Node& node) {
+        string name = node.getChild(0).node2token().getWord();
+        auto symbol = curScope->findCurSymbol(name);
+
+        // 区分VarDef和ConstDef
+        const bool isConst = symbol->isConst();
+        const auto initKind = isConst ? NodeType::CONST_INIT_VAL
+                                      : NodeType::INIT_VAL;
+
+        // 获取数组大小和类型
+        int arraySize;
+        arraySize = evalConstExp(node.getChild(2)).value;
+        Kind arrayKind = (symbol->getBType() == BType::INT) ? 
+                         Kind::IntArray : Kind::CharArray;
+
+        // 获取初始化值表达式列表
+        // InitVal → '{' [ Exp { ',' Exp } ] '}' | StringConst
+        const frontend::Node* initValNode = nullptr;
+        for (const auto& childPtr : node.getChildren()) {
+            if (childPtr->getType() == initKind) {
+                initValNode = childPtr.get();
+                break;
+            }
+        }
+
+        // 初值情况一： InitVal → '{' [ Exp { ',' Exp } ] '}'
+        bool hasListInit = initValNode 
+                           && initValNode->getChildren().size() > 0 &&
+                           initValNode->getChild(0).getType() == NodeType::TOKEN_NODE &&
+                           initValNode->getChild(0).node2token().getType() == TokenType::LBRACE;
+
+        vector<const frontend::Node*> initExps;
+        if (hasListInit) {
+            const auto expKind = isConst ? NodeType::CONST_EXP : NodeType::EXP;
+            for (const auto& childPtr : initValNode->getChildren()) {
+                if (childPtr->getType() == expKind) {
+                    initExps.push_back(childPtr.get());
+                }
+            }
+        }
+
+        // 初值情况二： InitVal → StringConst
+        const bool hasStringInit =
+            initValNode &&
+            !initValNode->getChildren().empty() &&
+            initValNode->getChild(0).getType() == NodeType::TOKEN_NODE &&
+            initValNode->getChild(0).node2token().getType() == TokenType::STRCON;
+
+        string initBytes;
+        if (hasStringInit) {
+            initBytes = decodeString(initValNode->getChild(0).node2token().getWord());
+        }
+
+        // 全局变量：生成GlobalVariable对象
+        if(curScope->getScopeNum() == 1) {
+            Kind arrayKind = (symbol->getBType() == BType::INT) ? 
+                           Kind::IntArray : Kind::CharArray;
+
+            auto globalVar = make_shared<GlobalVariable>();
+            globalVar->name = name;
+            globalVar->isConstant = isConst;
+            globalVar->type.kind = arrayKind;
+            globalVar->type.arraySize = arraySize;
+
+            // 初始化数组的值
+            vector<ValuePtr> initValues;
+            for (int i = 0; i < arraySize; ++i) {
+                auto constant  = make_shared<ConstantInt>();
+                constant ->type.kind = (arrayKind == Kind::IntArray) ? 
+                                        Kind::Integer : Kind::Char;
+                constant->value = 0;
+                
+                // 字符串初始化
+                if (hasStringInit) {
+                    if (i < initBytes.size()) {
+                        constant->value = static_cast<unsigned char>(initBytes[i]);
+                    }
+                }
+                // 列表初始化
+                else if (i < initExps.size()) {
+                    constant->value = evalConstExp(*initExps[i]).value;
+                }
+
+                initValues.push_back(constant);
+            }
+            globalVar->initValues = initValues;
+
+            module.globalVariables.push_back(globalVar);
+            symbol->setIRValue(globalVar);
+        } 
+
+        // 局部变量：生成alloca指令
+        else {
+            Kind elementKind = (arrayKind == Kind::IntArray)
+                       ? Kind::Integer : Kind::Char;
+
+            auto allocaInst = make_shared<Instruction>();
+            allocaInst->name = newValueName();
+            allocaInst->opcode = Opcode::Alloca;
+            allocaInst->type.kind = arrayKind;
+            allocaInst->type.arraySize = arraySize;
+
+            curBlock->instructions.push_back(allocaInst);
+            symbol->setIRValue(allocaInst);
+
+            if(hasListInit || hasStringInit) {    
+                // 数组的初始索引，i32 0（zeroIndex）
+                auto zeroIndex = make_shared<ConstantInt>();
+                zeroIndex->type.kind = Kind::Integer;
+                zeroIndex->value = 0;       
+
+                for (int i = 0; i < arraySize; ++i) {
+                    ValuePtr initValue;
+
+                    // 初值情况一： InitVal → '{' [ Exp { ',' Exp } ] '}'
+                    if(hasStringInit) {
+                        auto constant = make_shared<ConstantInt>();
+                        constant->type.kind = Kind::Char;
+                        constant->value = static_cast<size_t>(i) < initBytes.size()
+                            ? static_cast<unsigned char>(initBytes[i])
+                            : 0;
+                        initValue = constant;
+                    }
+                    // 初值情况二： InitVal → '{' [ Exp { ',' Exp } ] '}'
+                    else if(i < initExps.size()) {
+                        if (isConst) {
+                            auto constInt = make_shared<ConstantInt>();
+                            constInt->type.kind = elementKind;
+                            constInt->value = evalConstExp(*initExps[i]).value;
+                            initValue = constInt;
+                        } 
+                        else {
+                            initValue = emitExp(*initExps[i]);
+                        }
+                    } 
+                    else {
+                        auto zeroValue  = make_shared<ConstantInt>();
+                        zeroValue ->type.kind = elementKind;
+                        zeroValue ->value = 0;
+                        initValue = zeroValue;
+                    }
+
+                    // 生成gep指令, i32 i（indexValue）
+                    auto indexValue = make_shared<ConstantInt>();
+                    indexValue->type.kind = Kind::Integer;
+                    indexValue->value = i;
+
+                    auto gepInst = make_shared<Instruction>();
+                    gepInst->opcode = Opcode::Gep;
+                    gepInst->type.kind = elementKind;
+                    gepInst->operands = {allocaInst, zeroIndex, indexValue};
+                    gepInst->name = newValueName();
+                    curBlock->instructions.push_back(gepInst);
+
+                    // 生成store指令
+                    auto storeInst = make_shared<Instruction>();
+                    storeInst->opcode = Opcode::Store;
+                    storeInst->type.kind = elementKind;
+                    storeInst->operands = {initValue, gepInst};
+                    curBlock->instructions.push_back(storeInst);
+                }
             }
         }
     }
@@ -510,10 +706,42 @@ namespace midend {
             // 表达式中使用 LVal：从变量地址读取值，生成 load 指令
             case NodeType::LVAL: {
                 auto address = emitLValAddress(node);
+                auto kind = address->type.kind; 
+
+                // 裸数组名作为实参，例如 set(a)
+                if(node.getChildren().size() == 1) {
+                    // 指针：直接返回地址
+                    if (kind == Kind::IntPtr || kind == Kind::CharPtr) {
+                        return address;
+                    }
+                    // 数组：返回数组首元素地址，生成Gep指令
+                    if (kind == Kind::IntArray || kind == Kind::CharArray) {
+                        auto zeroIndex  = make_shared<ConstantInt>();
+                        zeroIndex ->value = 0;
+                        zeroIndex ->type = {Kind::Integer};
+
+                        auto gepInst = make_shared<Instruction>();
+                        gepInst->opcode = Opcode::Gep;
+                        gepInst->type.kind = (kind == Kind::IntArray) ?       Kind::IntPtr : Kind::CharPtr;
+                        gepInst->name = newValueName();
+                        gepInst->operands = {address, zeroIndex, zeroIndex};
+                        curBlock->instructions.push_back(gepInst);
+                        return gepInst;
+                    }
+                }
+
+
+                // 普通标量，或者a[i]
                 auto loadInst = make_shared<Instruction>();
                 loadInst->opcode = Opcode::Load;
                 loadInst->operands = {address};
                 loadInst->type = address->type;
+                if (kind == Kind::IntPtr) {
+                    loadInst->type.kind = Kind::Integer;
+                }
+                else if (kind == Kind::CharPtr) {
+                    loadInst->type.kind = Kind::Char;
+                }
                 loadInst->name = newValueName();
                 curBlock->instructions.push_back(loadInst);
                 return loadInst;
@@ -654,10 +882,41 @@ namespace midend {
         return inst;
     }
 
-    // 数组阶段再补 a[i] 的地址计算。
+    // 数组阶段补 a[i] 的地址计算
     ValuePtr IRBuilder::emitLValAddress(const frontend::Node& node) {
         string name = node.getChild(0).node2token().getWord();
-        return findVisibleSymbol(name)->getIRValue();
+        auto base = findVisibleSymbol(name)->getIRValue();
+
+        // LVal → Ident
+        if (node.getChildren().size() == 1) {
+            return base;
+        }
+
+        // LVal → Ident '[' Exp ']' 
+        auto indexValue = emitExp(node.getChild(2));
+
+        auto zeroIndex = make_shared<ConstantInt>();
+        zeroIndex->type.kind = Kind::Integer;
+        zeroIndex->value = 0;
+
+        const auto baseKind = base->type.kind;
+        const bool isElementPtr =
+            baseKind == Kind::IntPtr || baseKind == Kind::CharPtr;
+
+        // 生成GEP指令，计算数组元素的地址
+        auto gepInst = make_shared<Instruction>();
+        gepInst->opcode = Opcode::Gep;
+        gepInst->name = newValueName();
+        gepInst->type.kind = (baseKind == Kind::IntArray || baseKind == Kind::IntPtr) ? 
+                             Kind::IntPtr : Kind::CharPtr;
+        if (isElementPtr) {
+            gepInst->operands = {base, indexValue};             // p[i]
+        }
+        else {
+            gepInst->operands = {base, zeroIndex, indexValue};  // a[i]
+        }
+        curBlock->instructions.push_back(gepInst);
+        return gepInst;
     }
 
     shared_ptr<Symbol> IRBuilder::findVisibleSymbol(const string& name) {

@@ -84,6 +84,30 @@ namespace midend {
                     return result;
                 }
             }   
+            case Opcode::Gep: {
+                // <result> = getelementptr <ty>, <ty>* <ptrval>, {i32 <index>}*
+                const auto& base = operands[0];
+                string sourceType;
+                string baseType;
+
+                if (base->type.kind == Kind::IntPtr || base->type.kind == Kind::CharPtr) {
+                    // 数组形参：base 本身已经是 i32* 或 i8*。
+                    sourceType = (base->type.kind == Kind::IntPtr) ? "i32" : "i8";
+                    baseType = base->type.toString();
+                }
+                else {
+                    // 定长数组：base->type 记录的是整个数组，如 [3 x i32]。
+                    sourceType = base->type.toString();
+                    baseType = sourceType + "*";
+                }
+
+                string result = ref() + " = getelementptr " + sourceType + ", " +
+                    baseType + " " + base->ref();
+                for (int i = 1; i < operands.size(); ++i) {
+                    result += ", " + operands[i]->type.toString() + " " + operands[i]->ref();
+                }
+                return result;
+            }
         }
         throw std::runtime_error("Unsupported IR opcode");
     }

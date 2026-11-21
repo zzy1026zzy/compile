@@ -50,6 +50,7 @@ namespace midend {
     public:
         bool isConstant = false;
         int initValue = 0; // 初始化值
+        vector<ValuePtr> initValues; // 初始化值列表
         string ref() const;
         string toString() const;
     };
