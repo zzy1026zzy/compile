@@ -59,4 +59,24 @@ namespace midend {
         string toString() const override;
     };
 
+
+    // ------------- 构造指令工厂 ------------- 
+
+    // %result = alloca <T>
+    shared_ptr<Instruction> makeAlloca(string result, Type storageType);
+
+    // %result = load <T>, <T>* <address>
+    shared_ptr<Instruction> makeLoad(string result, ValuePtr address);
+
+    // store <T> <value>, <T>* <address>
+    shared_ptr<Instruction> makeStore(ValuePtr value, ValuePtr address);
+
+    // ret void
+    // ret <T>
+    shared_ptr<Instruction> makeRet(ValuePtr value);
+
+    // %result = getelementptr [N x T], [N x T]* <base>, i32 0, i32 <index>
+    // %result = getelementptr T, T* <base>, i32 <index>
+    shared_ptr<Instruction> makeGep(
+        string result, ValuePtr base, ValuePtr index);
 }

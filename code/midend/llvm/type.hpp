@@ -22,6 +22,9 @@ namespace midend {
     
     class Type {
     public:
+        Type(Kind kind, int arraySize = 0) : 
+            kind(kind), arraySize(arraySize) {};
+
         Kind kind = Kind::Void;
         int arraySize = 0;
 

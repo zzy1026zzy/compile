@@ -138,4 +138,84 @@ namespace midend {
         result += "}\n";
         return result;
     }
+
+    // ------------- 构造指令工厂 ------------- 
+
+    // %result = alloca <T>
+    shared_ptr<Instruction> makeAlloca(string result, Type storageType) {
+        auto inst = make_shared<Instruction>();
+        inst->opcode = Opcode::Alloca;
+        inst->name = result;
+        inst->type = storageType;
+        return inst;
+    }
+
+    // %result = load <T>, <T>* <address>
+    shared_ptr<Instruction> makeLoad(string result, ValuePtr address) {
+        auto inst = make_shared<Instruction>();
+        inst->opcode = Opcode::Load;
+        inst->name = result;
+        inst->type = address->type;
+        if (address->type.kind == Kind::IntPtr) {
+            inst->type.kind = Kind::Integer;
+        } else if (address->type.kind == Kind::CharPtr) {
+            inst->type.kind = Kind::Char;
+        }
+        inst->operands.push_back(address);
+        return inst;
+    }
+
+    // store <T> <value>, <T>* <address>
+    shared_ptr<Instruction> makeStore(ValuePtr value, ValuePtr address) {
+        auto inst = make_shared<Instruction>();
+        inst->opcode = Opcode::Store;
+        inst->type = value->type; // Store指令的类型与值类型相同
+        inst->operands.push_back(value);
+        inst->operands.push_back(address);
+        return inst;
+    }
+
+    // ret void
+    // ret <T>
+    shared_ptr<Instruction> makeRet(ValuePtr value) {
+        auto inst = make_shared<Instruction>();
+        inst->opcode = Opcode::Ret;
+
+        if (value) {
+            inst->type = value->type;
+            inst->operands = {value};
+        } 
+        else {
+            inst->type.kind = Kind::Void;
+        }
+
+        return inst;
+    }
+
+    // %result = getelementptr [N x T], [N x T]* <base>, i32 0, i32 <index>
+    // %result = getelementptr T, T* <base>, i32 <index>
+    shared_ptr<Instruction> makeGep(
+        string result, ValuePtr base, ValuePtr index) {
+        auto inst = make_shared<Instruction>();
+        inst->opcode = Opcode::Gep;
+        inst->name = result;
+        inst->operands.push_back(base);
+
+        // 对于数组类型，添加一个0索引
+        if (base->type.kind == Kind::IntArray || base->type.kind == Kind::CharArray) {
+            auto zeroIndex = make_shared<ConstantInt>();
+            zeroIndex->type.kind = Kind::Integer;
+            zeroIndex->value = 0;
+            inst->operands.push_back(zeroIndex);
+        }
+        inst->operands.push_back(index);
+
+        if (base->type.kind == Kind::IntArray || base->type.kind == Kind::IntPtr) {
+            inst->type.kind = Kind::IntPtr;
+        } 
+        else if (base->type.kind == Kind::CharArray || base->type.kind == Kind::CharPtr) {
+            inst->type.kind = Kind::CharPtr;
+        } 
+        return inst;
+    }
 }

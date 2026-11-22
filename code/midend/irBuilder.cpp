@@ -265,17 +265,11 @@ namespace midend {
             }
 
             // 生成alloca指令
-            auto allocaInst = make_shared<Instruction>();
-            allocaInst->opcode = Opcode::Alloca;
-            allocaInst->type = arg.type;
-            allocaInst->name = newValueName();
+            auto allocaInst = makeAlloca(newValueName(), arg.type);
             curBlock->instructions.push_back(allocaInst);
 
             // 生成store指令
-            auto storeInst = make_shared<Instruction>();
-            storeInst->opcode = Opcode::Store;
-            storeInst->type = arg.type;
-            storeInst->operands = {make_shared<Argument>(arg), allocaInst};
+            auto storeInst = makeStore(make_shared<Argument>(arg), allocaInst);
             curBlock->instructions.push_back(storeInst);
             
             // 参数在进入函数作用域已经可见
@@ -289,9 +283,7 @@ namespace midend {
         if (curFunction->returnType.kind == Kind::Void) {
             if (curBlock->instructions.empty() || 
                 curBlock->instructions.back()->opcode != Opcode::Ret) {
-                auto retInst = make_shared<Instruction>();
-                retInst->opcode = Opcode::Ret;
-                retInst->type.kind = Kind::Void;
+                auto retInst = makeRet(nullptr);
                 curBlock->instructions.push_back(retInst);
             }
         }
@@ -361,6 +353,8 @@ namespace midend {
         const bool isConst = symbol->isConst();
         const auto initKind = isConst ? NodeType::CONST_INIT_VAL
                                       : NodeType::INIT_VAL;
+        Kind varKind = (symbol->getBType() == BType::INT) ? 
+                        Kind::Integer : Kind::Char;
 
         // InitVal → Exp
         const frontend::Node* initExp = nullptr;
@@ -380,8 +374,7 @@ namespace midend {
             auto globalVar = make_shared<GlobalVariable>();
             globalVar->name = name;
             globalVar->isConstant = isConst;
-            globalVar->type.kind = (symbol->getBType() == BType::INT) ? 
-                                    Kind::Integer : Kind::Char;
+            globalVar->type.kind = varKind;
             globalVar->initValue = initExp ? evalConstExp(*initExp).value : 0;
 
             module.globalVariables.push_back(globalVar);
@@ -389,12 +382,7 @@ namespace midend {
         } 
         else {
             // 局部变量: alloca指令
-            auto allocaInst = make_shared<Instruction>();
-            allocaInst->name = newValueName();
-            allocaInst->opcode = Opcode::Alloca;
-            allocaInst->type.kind = (symbol->getBType() == BType::INT) ? 
-                                    Kind::Integer : Kind::Char;
-
+            auto allocaInst = makeAlloca(newValueName(), Type{varKind});
             curBlock->instructions.push_back(allocaInst);
             symbol->setIRValue(allocaInst);
 
@@ -410,11 +398,8 @@ namespace midend {
                 else {
                     initVal = emitExp(*initExp);
                 }
-                auto storeInst = make_shared<Instruction>();
-                storeInst->opcode = Opcode::Store;
-                storeInst->type.kind = initVal->type.kind;
-                storeInst->operands = {initVal, allocaInst};
 
+                auto storeInst = makeStore(initVal, allocaInst);
                 curBlock->instructions.push_back(storeInst);
             }
         }
@@ -516,20 +501,11 @@ namespace midend {
             Kind elementKind = (arrayKind == Kind::IntArray)
                        ? Kind::Integer : Kind::Char;
 
-            auto allocaInst = make_shared<Instruction>();
-            allocaInst->name = newValueName();
-            allocaInst->opcode = Opcode::Alloca;
-            allocaInst->type.kind = arrayKind;
-            allocaInst->type.arraySize = arraySize;
-
+            auto allocaInst = makeAlloca(newValueName(), Type{arrayKind, arraySize});
             curBlock->instructions.push_back(allocaInst);
             symbol->setIRValue(allocaInst);
 
-            if(hasListInit || hasStringInit) {    
-                // 数组的初始索引，i32 0（zeroIndex）
-                auto zeroIndex = make_shared<ConstantInt>();
-                zeroIndex->type.kind = Kind::Integer;
-                zeroIndex->value = 0;       
+            if(hasListInit || hasStringInit) {          
 
                 for (int i = 0; i < arraySize; ++i) {
                     ValuePtr initValue;
@@ -539,8 +515,7 @@ namespace midend {
                         auto constant = make_shared<ConstantInt>();
                         constant->type.kind = Kind::Char;
                         constant->value = static_cast<size_t>(i) < initBytes.size()
-                            ? static_cast<unsigned char>(initBytes[i])
-                            : 0;
+                            ? static_cast<unsigned char>(initBytes[i]) : 0;
                         initValue = constant;
                     }
                     // 初值情况二： InitVal → '{' [ Exp { ',' Exp } ] '}'
@@ -567,18 +542,11 @@ namespace midend {
                     indexValue->type.kind = Kind::Integer;
                     indexValue->value = i;
 
-                    auto gepInst = make_shared<Instruction>();
-                    gepInst->opcode = Opcode::Gep;
-                    gepInst->type.kind = elementKind;
-                    gepInst->operands = {allocaInst, zeroIndex, indexValue};
-                    gepInst->name = newValueName();
+                    auto gepInst = makeGep(newValueName(), allocaInst, indexValue);
                     curBlock->instructions.push_back(gepInst);
 
                     // 生成store指令
-                    auto storeInst = make_shared<Instruction>();
-                    storeInst->opcode = Opcode::Store;
-                    storeInst->type.kind = elementKind;
-                    storeInst->operands = {initValue, gepInst};
+                    auto storeInst = makeStore(initValue, gepInst);
                     curBlock->instructions.push_back(storeInst);
                 }
             }
@@ -590,17 +558,14 @@ namespace midend {
         if (node.getChild(0).getType() == NodeType::TOKEN_NODE &&
             node.getChild(0).node2token().getType() == frontend::TokenType::RETURNTK) {
 
-            auto retInst = make_shared<Instruction>();
-            retInst->opcode = Opcode::Ret;
-            retInst->type = curFunction->returnType;
-
-            // return可能包含Exp子节点
-            for (const auto& childPtr : node.getChildren()) {
-                if (childPtr->getType() == NodeType::EXP) {
-                    retInst->operands.push_back(emitExp(*childPtr));
+            ValuePtr returnValue;
+            for (const auto& child : node.getChildren()) {
+                if (child->getType() == NodeType::EXP) {
+                    returnValue = emitExp(*child);
                     break;
                 }
             }
+            auto retInst = makeRet(returnValue);
             curBlock->instructions.push_back(retInst);
             return;
         }
@@ -610,10 +575,7 @@ namespace midend {
             auto address = emitLValAddress(node.getChild(0));
             auto value = emitExp(node.getChild(2));
 
-            auto storeInst = make_shared<Instruction>();
-            storeInst->opcode = Opcode::Store;
-            storeInst->type = value->type;
-            storeInst->operands = {value, address};
+            auto storeInst = makeStore(value, address);
             curBlock->instructions.push_back(storeInst);
             return;
         }
@@ -720,11 +682,7 @@ namespace midend {
                         zeroIndex ->value = 0;
                         zeroIndex ->type = {Kind::Integer};
 
-                        auto gepInst = make_shared<Instruction>();
-                        gepInst->opcode = Opcode::Gep;
-                        gepInst->type.kind = (kind == Kind::IntArray) ?       Kind::IntPtr : Kind::CharPtr;
-                        gepInst->name = newValueName();
-                        gepInst->operands = {address, zeroIndex, zeroIndex};
+                        auto gepInst = makeGep(newValueName(), address, zeroIndex);
                         curBlock->instructions.push_back(gepInst);
                         return gepInst;
                     }
@@ -732,17 +690,7 @@ namespace midend {
 
 
                 // 普通标量，或者a[i]
-                auto loadInst = make_shared<Instruction>();
-                loadInst->opcode = Opcode::Load;
-                loadInst->operands = {address};
-                loadInst->type = address->type;
-                if (kind == Kind::IntPtr) {
-                    loadInst->type.kind = Kind::Integer;
-                }
-                else if (kind == Kind::CharPtr) {
-                    loadInst->type.kind = Kind::Char;
-                }
-                loadInst->name = newValueName();
+                auto loadInst = makeLoad(newValueName(), address);
                 curBlock->instructions.push_back(loadInst);
                 return loadInst;
             }
@@ -887,34 +835,13 @@ namespace midend {
         string name = node.getChild(0).node2token().getWord();
         auto base = findVisibleSymbol(name)->getIRValue();
 
-        // LVal → Ident
         if (node.getChildren().size() == 1) {
             return base;
         }
 
-        // LVal → Ident '[' Exp ']' 
-        auto indexValue = emitExp(node.getChild(2));
-
-        auto zeroIndex = make_shared<ConstantInt>();
-        zeroIndex->type.kind = Kind::Integer;
-        zeroIndex->value = 0;
-
-        const auto baseKind = base->type.kind;
-        const bool isElementPtr =
-            baseKind == Kind::IntPtr || baseKind == Kind::CharPtr;
-
         // 生成GEP指令，计算数组元素的地址
-        auto gepInst = make_shared<Instruction>();
-        gepInst->opcode = Opcode::Gep;
-        gepInst->name = newValueName();
-        gepInst->type.kind = (baseKind == Kind::IntArray || baseKind == Kind::IntPtr) ? 
-                             Kind::IntPtr : Kind::CharPtr;
-        if (isElementPtr) {
-            gepInst->operands = {base, indexValue};             // p[i]
-        }
-        else {
-            gepInst->operands = {base, zeroIndex, indexValue};  // a[i]
-        }
+        auto indexValue = emitExp(node.getChild(2));
+        auto gepInst = makeGep(newValueName(), base, indexValue);
         curBlock->instructions.push_back(gepInst);
         return gepInst;
     }
