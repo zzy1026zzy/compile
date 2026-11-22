@@ -42,4 +42,12 @@ namespace midend {
         result += "]";
         return result;
     }
+
+    //------------- 构造指令工厂 -------------
+    ValuePtr makeIntConstant(Type type, int value) {
+        auto constant = make_shared<ConstantInt>();
+        constant->type = type;
+        constant->value = value;
+        return constant;
+    }
 }

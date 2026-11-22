@@ -105,6 +105,16 @@ call void @set(i32* %first)
 - 第五章验收：定义 `int hit(){ put_int(9); return 1; }`，在 `main` 中执行 `if (1 || hit()) put_int(1);`，只输出 `1`，不会输出 `9`。
 - 第六章验收：在 `main` 中执行 `int i=0; while(i<5){ i=i+1; if(i==2) continue; if(i==4) break; put_int(i); }`，输出 `13`。
 
+##### if语句的实现： 
+**条件值cond的计算**
+- 使用emitcond把cond的计算单独取出
+- 在emitAndExp和emitOrExp添加了特有的短路逻辑
+- 返回一个值来给makeCondBr直接判断需要跳转到哪里
+
+**具体跳转命令的实现**
+- 添加了icmp的cond参数，支持不同类型比较
+- 添加了br命令的两种生成方式，支持有条件和无条件跳转
+
 #### **第九、十章：switch 和静态局部变量。**
 
 - 第九章：接通 `case/default`、没有 `break` 时的贯穿，以及 `switch` 与循环嵌套时的跳转目标。验收：`switch(1){case 1: put_int(1); case 2: put_int(2); break; default: put_int(9);}`，输出 `12`。

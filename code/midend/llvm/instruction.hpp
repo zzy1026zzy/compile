@@ -19,6 +19,12 @@ namespace midend {
         Udiv,
         Urem,
 
+        // 逻辑运算
+        Or,
+        And,
+        Icmp,
+        Zext,
+
         // llvm IR指令
         Alloca,
         Load,
@@ -26,8 +32,6 @@ namespace midend {
         Ret,
         Br,
         Call,
-        IcmpEq,
-        Zext,
         Trunc,
         Gep     //计算地址
     };
@@ -37,6 +41,7 @@ namespace midend {
     public:
         Opcode opcode;
         vector<ValuePtr> operands;
+        string cond;                       // 用于icmp指令，表示条件（如 "eq", "ne", "slt" 等）
         string ref() const override;       // 例如 "%0"
         string toString() const override;  // 例如 "%0 = add i32 %1, %2"
     };
@@ -79,4 +84,23 @@ namespace midend {
     // %result = getelementptr T, T* <base>, i32 <index>
     shared_ptr<Instruction> makeGep(
         string result, ValuePtr base, ValuePtr index);
+
+    // <res> = or <ty> <op1>, <op2>
+    shared_ptr<Instruction> makeOr(string result, ValuePtr op1, ValuePtr op2);
+
+    // <res> = and <ty> <op1>, <op2>
+    shared_ptr<Instruction> makeAnd(string result, ValuePtr op1, ValuePtr op2);
+
+    // <res> = icmp <cond> <ty> <op1>, <op2>
+    // 整数比较（返回 i1）。有符号：slt/sle/sgt/sge；无符号：ult/ule/ugt/uge；通用：eq/ne
+    shared_ptr<Instruction> makeIcmp(string result, string cond, ValuePtr op1, ValuePtr op2);
+
+    // br label <target>
+    shared_ptr<Instruction> makeBr(shared_ptr<BasicBlock> target);
+
+    // br i1 <condition>, label <onTrue>, label <onFalse>
+    shared_ptr<Instruction> makeCondBr(
+        ValuePtr condition,
+        shared_ptr<BasicBlock> onTrue,
+        shared_ptr<BasicBlock> onFalse);
 }

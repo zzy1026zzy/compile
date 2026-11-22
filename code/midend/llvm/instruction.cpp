@@ -31,7 +31,10 @@ namespace midend {
             case Opcode::Sdiv:
             case Opcode::Srem:
             case Opcode::Udiv:
-            case Opcode::Urem: {
+            case Opcode::Urem:
+            case Opcode::Or:
+            case Opcode::And: 
+            {
                 const char* operation = opcode == Opcode::Add ? "add" :
                                         opcode == Opcode::Sub ? "sub" :
                                         opcode == Opcode::Mul ? "mul" : 
@@ -42,8 +45,8 @@ namespace midend {
                     operands[0]->ref() + ", " + operands[1]->ref();
             }
             
-            case Opcode::IcmpEq:
-                return ref() + " = icmp eq " + operands[0]->type.toString() + " " +
+            case Opcode::Icmp:
+                return ref() + " = icmp " + cond + " " + operands[0]->type.toString() + " " +
                     operands[0]->ref() + ", " + operands[1]->ref();
             case Opcode::Zext:
                 return ref() + " = zext " + operands[0]->type.toString() + " " +
@@ -107,6 +110,17 @@ namespace midend {
                     result += ", " + operands[i]->type.toString() + " " + operands[i]->ref();
                 }
                 return result;
+            }
+            case Opcode::Br: {
+                if (operands.size() == 1) {
+                    return "br label " + operands[0]->ref();
+                } 
+                else if (operands.size() == 3) {
+                    return "br i1 " + operands[0]->ref() + 
+                    ", label " + operands[1]->ref() + 
+                    ", label " + operands[2]->ref();
+                }
+                break;
             }
         }
         throw std::runtime_error("Unsupported IR opcode");
@@ -216,6 +230,57 @@ namespace midend {
         else if (base->type.kind == Kind::CharArray || base->type.kind == Kind::CharPtr) {
             inst->type.kind = Kind::CharPtr;
         } 
+        return inst;
+    }
+
+
+    // %result = or i1 <op1>, <op2>
+    shared_ptr<Instruction> makeOr(string result, ValuePtr op1, ValuePtr op2) {
+        auto inst = make_shared<Instruction>();
+        inst->name = result;
+        inst->opcode = Opcode::Or;
+        inst->type.kind = Kind::Bool;
+        inst->operands = {op1, op2};
+        return inst;
+    }
+
+    // %result = and i1 <op1>, <op2>
+    shared_ptr<Instruction> makeAnd(string result, ValuePtr op1, ValuePtr op2) {
+        auto inst = make_shared<Instruction>();
+        inst->name = result;
+        inst->opcode = Opcode::And;
+        inst->type.kind = Kind::Bool;
+        inst->operands = {op1, op2};
+        return inst;
+    }
+
+    // %result = icmp <cond> <ty> <op1>, <op2>
+    shared_ptr<Instruction> makeIcmp(string result, string cond, ValuePtr op1, ValuePtr op2) {
+        auto inst = make_shared<Instruction>();
+        inst->name = result;
+        inst->opcode = Opcode::Icmp;
+        inst->type.kind = Kind::Bool;
+        inst->operands = {op1, op2};
+        inst->cond = cond; // 设置条件
+        return inst;
+    }
+
+    // br label <target>
+    shared_ptr<Instruction> makeBr(shared_ptr<BasicBlock> target) {
+        auto inst = make_shared<Instruction>();
+        inst->opcode = Opcode::Br;
+        inst->operands.push_back(target);
+        return inst;
+    }
+
+    // br i1 <cond>, label <T>, label <F>
+    shared_ptr<Instruction> makeCondBr
+        (ValuePtr condition, shared_ptr<BasicBlock> onTrue, shared_ptr<BasicBlock> onFalse) {
+        auto inst = make_shared<Instruction>();
+        inst->opcode = Opcode::Br;
+        inst->operands.push_back(condition);
+        inst->operands.push_back(onTrue);
+        inst->operands.push_back(onFalse);
         return inst;
     }
 }

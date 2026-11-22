@@ -54,4 +54,7 @@ namespace midend {
         string ref() const;
         string toString() const;
     };
+
+    // ------------- 构造指令工厂 ------------- 
+    ValuePtr makeIntConstant(Type type, int value);
 }

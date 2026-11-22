@@ -230,6 +230,41 @@ namespace midend {
         return func;
     }
 
+    shared_ptr<BasicBlock> IRBuilder::createBlock(const string& name) {
+        auto block = make_shared<BasicBlock>();
+        block->name = name + "_" + to_string(nextBlockId++);
+        return block;
+    }
+
+    void IRBuilder::startBlock(const shared_ptr<BasicBlock>& block) {
+        curFunction->basicBlocks.push_back(block);
+        curBlock = block;
+    }
+
+    bool IRBuilder::isTerminated(const shared_ptr<BasicBlock>& block) const {
+        if (block->instructions.empty()) {
+            return false;
+        }
+        const auto op = block->instructions.back()->opcode;
+        return op == Opcode::Ret || op == Opcode::Br;
+    }
+
+    // SysY 的比较结果再次参与运算时，按 int 型的 0 或 1 使用。
+    // LLVM: %result = zext i1 <value> to i32
+    ValuePtr IRBuilder::BooltoInt(ValuePtr value) {
+        if (value->type.kind != Kind::Bool) {
+            return value;  // i32 和 i8 原样保留
+        }
+
+        auto inst = make_shared<Instruction>();
+        inst->opcode = Opcode::Zext;
+        inst->name = newValueName();
+        inst->type.kind = Kind::Integer;
+        inst->operands = {value};
+        curBlock->instructions.push_back(inst);
+        return inst;
+    }
+
     // ------------生成LLVM IR的核心函数------------
 
     // 函数定义：创建function对象，添加到module.functions
@@ -240,6 +275,7 @@ namespace midend {
         // 更新curFunction和curBlock
         curFunction = function;
         nextValueId = function->FuncFParams.size(); // 形参已经占用的编号
+        nextBlockId = 0;
         auto entry = make_shared<BasicBlock>();
         entry->name = "entry";
         curFunction->basicBlocks.push_back(entry);
@@ -281,8 +317,7 @@ namespace midend {
 
         // 如果是 void，且当前块为空或末尾还没有 Ret，就追加 ret void
         if (curFunction->returnType.kind == Kind::Void) {
-            if (curBlock->instructions.empty() || 
-                curBlock->instructions.back()->opcode != Opcode::Ret) {
+            if (!isTerminated(curBlock)) {
                 auto retInst = makeRet(nullptr);
                 curBlock->instructions.push_back(retInst);
             }
@@ -595,7 +630,37 @@ namespace midend {
             return;
         }
 
-        // 5. Stmt → Exp ';'
+        // 5. Stmt → 'if' '(' Cond ')' Stmt1 [ 'else' Stmt2 ] (BasicBlock)
+        if (node.getChild(0).getType() == NodeType::TOKEN_NODE &&
+            node.getChild(0).node2token().getType() == TokenType::IFTK) {
+            emitIf(node);
+            return;
+        }
+
+        // 6. Stmt → 'while' '(' Cond ')' Stmt (BasicBlock)
+        if (node.getChild(0).getType() == NodeType::TOKEN_NODE &&
+            node.getChild(0).node2token().getType() == TokenType::WHILETK) {
+            emitWhile(node);
+            return;
+        }
+
+        // 7. Stmt → 'break' ';'
+        if (node.getChild(0).getType() == NodeType::TOKEN_NODE &&
+            node.getChild(0).node2token().getType() == TokenType::BREAKTK) {
+            auto breakTarget = breakTargets.back();
+            curBlock->instructions.push_back(makeBr(breakTarget));
+            return;
+        }
+
+        // 8. Stmt → 'continue' ';'
+        if (node.getChild(0).getType() == NodeType::TOKEN_NODE &&
+            node.getChild(0).node2token().getType() == TokenType::CONTINUETK) {
+            auto continueTarget = continueTargets.back();
+            curBlock->instructions.push_back(makeBr(continueTarget));
+            return;
+        }
+
+        // Stmt → Exp ';'
         for (const auto& childPtr : node.getChildren()) {
             auto& child = *childPtr;
             if(child.getType() == NodeType::EXP) {
@@ -645,6 +710,182 @@ namespace midend {
         }
     }
 
+    void IRBuilder::emitIf(const frontend::Node& node) {
+        // Stmt → 'if' '(' Cond ')' Stmt1 [ 'else' Stmt2 ] (BasicBlock3)
+        const bool hasElse = node.getChildren().size() > 5;
+        auto thenBlock = createBlock("if_then");
+        auto endBlock = createBlock("if_end");
+        auto elseBlock = hasElse ? createBlock("if_else") : nullptr;
+
+        // 生成Cond表达式的IR
+        emitCond(node.getChild(2), thenBlock, hasElse ? elseBlock : endBlock);
+
+        // Stmt1（then块）
+        startBlock(thenBlock);
+        emitStmt(node.getChild(4));
+        if (!isTerminated(curBlock)) {
+            auto brToEnd = makeBr(endBlock);
+            curBlock->instructions.push_back(brToEnd);
+        }
+
+        // Stmt2（else块）
+        if (hasElse) {
+            startBlock(elseBlock);
+            emitStmt(node.getChild(6));
+            if (!isTerminated(curBlock)) {
+                auto brToEnd = makeBr(endBlock);
+                curBlock->instructions.push_back(brToEnd);
+            }
+        }
+
+        // BasicBlock3 (end块)
+        startBlock(endBlock);
+    }
+
+    // Cond → LOrExp
+    void IRBuilder::emitCond(const Node& node, const BlockPtr& onTrue, const BlockPtr& onFalse) {
+        emitLOrExp(node.getChild(0), onTrue, onFalse);
+    }
+
+    // LOrExp → LAndExp { '||' LAndExp }
+    void IRBuilder::emitLOrExp(const Node& node, const BlockPtr& onTrue, const BlockPtr& onFalse) {
+        const auto size = node.getChildren().size();
+        for (int i = 0; i < size; i += 2) {
+            const auto& child = node.getChild(i);
+            
+            // 最后一个LAndExp，1走onTrue, 0走onFalse
+            if (i + 2 >= size) {
+                emitLAndExp(child, onTrue, onFalse);
+            } 
+            // 其他LAndExp，1走onTrue, 0算下一个
+            else {
+                auto nextBlock = createBlock("lor_next");
+                emitLAndExp(child, onTrue, nextBlock);
+                startBlock(nextBlock);
+            }
+        }
+    }
+
+    // LAndExp → EqExp { '&&' EqExp }
+    void IRBuilder::emitLAndExp(const Node& node, const BlockPtr& onTrue, const BlockPtr& onFalse) {
+        const auto size = node.getChildren().size();
+        for (int i = 0; i < size; i += 2) {
+            // 从EqExp生成IR
+            auto value = emitEqExp(node.getChild(i));
+
+            // 如果value不是布尔类型，生成icmp指令进行比较
+            if (value->type.kind != Kind::Bool) {
+                auto zeroValue = make_shared<ConstantInt>();
+                zeroValue->type = value->type;
+                zeroValue->value = 0;
+
+                // 生成icmp指令
+                auto icmpInst = makeIcmp(newValueName(), "ne", value, zeroValue);
+                curBlock->instructions.push_back(icmpInst);
+                value = icmpInst;
+            }
+            
+            // 最后一个EqExp，1走onTrue, 0走onFalse
+            if (i + 2 >= size) {
+                auto condInst = makeCondBr(value, onTrue, onFalse);
+                curBlock->instructions.push_back(condInst);
+            } 
+            // 其他EqExp，1算下一个, 0走onFalse
+            else {
+                auto nextBlock = createBlock("land_next");
+                auto condInst = makeCondBr(value, nextBlock, onFalse);
+                curBlock->instructions.push_back(condInst);
+                startBlock(nextBlock);
+            }
+        }
+    }
+
+    ValuePtr IRBuilder::emitEqExp(const frontend::Node& node) {
+        // EqExp → RelExp { ('==' | '!=') RelExp }
+        ValuePtr result = emitRelExp(node.getChild(0));
+        for (int i = 1; i < node.getChildren().size(); i += 2) {
+            const auto op = node.getChild(i).node2token().getType();
+            ValuePtr rhs = emitRelExp(node.getChild(i + 1));
+            string cond;
+            switch (op) {
+                case TokenType::EQL: cond = "eq"; break;
+                case TokenType::NEQ: cond = "ne"; break;
+                default: throw runtime_error("Unsupported equality operator");
+            }
+
+            // 生成icmp指令
+            result = BooltoInt(result);
+            rhs = BooltoInt(rhs);
+            auto inst = makeIcmp(newValueName(), cond, result, rhs);
+            curBlock->instructions.push_back(inst);
+            result = inst;
+        }
+        return result;
+    }
+
+    ValuePtr IRBuilder::emitRelExp(const frontend::Node& node) {
+        // RelExp → AddExp { ('<' | '>' | '<=' | '>=') AddExp }
+        ValuePtr result = emitAddExp(node.getChild(0));
+        for (int i = 1; i < node.getChildren().size(); i += 2) {
+            const auto op = node.getChild(i).node2token().getType();
+            ValuePtr rhs = emitAddExp(node.getChild(i + 1));
+            string cond;
+
+            // 区分char和int类型的比较，char类型使用无符号比较
+            if (result->type.kind == Kind::Char) {
+                switch (op) {
+                    case TokenType::LSS: cond = "ult"; break;
+                    case TokenType::LEQ: cond = "ule"; break;
+                    case TokenType::GRE: cond = "ugt"; break;
+                    case TokenType::GEQ: cond = "uge"; break;
+                }
+            } 
+            else {
+                switch (op) {
+                    case TokenType::LSS: cond = "slt"; break;
+                    case TokenType::LEQ: cond = "sle"; break;
+                    case TokenType::GRE: cond = "sgt"; break;
+                    case TokenType::GEQ: cond = "sge"; break;
+                }
+            }
+
+            // 生成icmp指令
+            result = BooltoInt(result);
+            rhs = BooltoInt(rhs);
+            auto inst = makeIcmp(newValueName(), cond, result, rhs);
+            curBlock->instructions.push_back(inst);
+            result = inst;
+        }
+        return result;
+    }
+
+    
+    void IRBuilder::emitWhile(const frontend::Node& node) {
+        // Stmt → 'while' '(' Cond ')' Stmt
+        auto condBlock = createBlock("while_cond");
+        auto bodyBlock = createBlock("while_body");
+        auto endBlock = createBlock("while_end");
+        curBlock->instructions.push_back(makeBr(condBlock));
+
+        // Cond：为真进入循环体，为假退出。
+        startBlock(condBlock);
+        emitCond(node.getChild(2), bodyBlock, endBlock);
+
+        // Stmt：生成循环体
+        startBlock(bodyBlock);
+        breakTargets.push_back(endBlock);
+        continueTargets.push_back(condBlock);
+        emitStmt(node.getChild(4));
+
+        if (!isTerminated(curBlock)) {
+            curBlock->instructions.push_back(makeBr(condBlock));
+        }
+
+        continueTargets.pop_back();
+        breakTargets.pop_back();
+        startBlock(endBlock);
+    }
+
     // 每一个元素对应成分的value子类构造，instruction为llvm的操作
     ValuePtr IRBuilder::emitExp(const frontend::Node& node) {
         switch (node.getType()) {
@@ -687,7 +928,6 @@ namespace midend {
                         return gepInst;
                     }
                 }
-
 
                 // 普通标量，或者a[i]
                 auto loadInst = makeLoad(newValueName(), address);
@@ -748,9 +988,10 @@ namespace midend {
 
             // '!' 测试 x 是否为零，再把 i1 扩展成 int
             if (op == TokenType::NOT) {
-                inst->opcode = Opcode::IcmpEq;
+                inst->opcode = Opcode::Icmp;
                 inst->type.kind = Kind::Bool;
                 inst->operands = {value, zero};
+                inst->cond = "eq";
                 curBlock->instructions.push_back(inst);
 
                 auto result = make_shared<Instruction>();
