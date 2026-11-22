@@ -336,6 +336,12 @@ namespace midend {
             if(child.getType() != NodeType::BLOCK_ITEM) {
                 continue;
             }
+
+            if (isTerminated(curBlock)) {
+                // fix：继续消费作用域，但不从终结块连边。
+                startBlock(createBlock("dead"));
+            }
+
             auto& item = child.getChild(0);
 
             // 遍历Blockitem的子节点，分别处理DECL和STMT
