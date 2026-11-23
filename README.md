@@ -115,7 +115,15 @@ call void @set(i32* %first)
 - 添加了icmp的cond参数，支持不同类型比较
 - 添加了br命令的两种生成方式，支持有条件和无条件跳转
 
-#### **第九、十章：switch 和静态局部变量。**
+#### 第九章：switch语句 
 
 - 第九章：接通 `case/default`、没有 `break` 时的贯穿，以及 `switch` 与循环嵌套时的跳转目标。验收：`switch(1){case 1: put_int(1); case 2: put_int(2); break; default: put_int(9);}`，输出 `12`。
+
+实现思路：
+switch语句需要两遍来实现：
+- 第一遍：swtich筛选的变量，各个case语句块的构建，完成llvm的switch结构哦
+- 第二遍：case语句的构建，每个case语句末尾的跳转（是break跳转到末尾，还是br自动贯穿到下一个块）
+
+
+#### 第十章：静态局部变量
 - 第十章：静态局部变量绑定到唯一命名的全局存储；初值只设一次，再次调用保留状态。验收：定义 `int next(){ static int n; n=n+1; return n; }`，在 `main` 中依次执行 `put_int(next()); put_int(next());`，输出 `12`。

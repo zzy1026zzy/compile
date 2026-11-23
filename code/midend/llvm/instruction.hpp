@@ -2,7 +2,7 @@
 
 #include <vector>
 #include <string>
-#include <cstddef>
+#include <utility>
 #include <memory>
 #include "value.hpp"
 
@@ -33,8 +33,12 @@ namespace midend {
         Br,
         Call,
         Trunc,
-        Gep     //计算地址
+        Gep,     //计算地址
+        Switch,  // switch指令
     };
+
+    class BasicBlock;
+    using BlockPtr = shared_ptr<midend::BasicBlock>;
 
     // Instruction类：表示LLVM IR中的指令
     class Instruction : public Value {
@@ -96,11 +100,17 @@ namespace midend {
     shared_ptr<Instruction> makeIcmp(string result, string cond, ValuePtr op1, ValuePtr op2);
 
     // br label <target>
-    shared_ptr<Instruction> makeBr(shared_ptr<BasicBlock> target);
+    shared_ptr<Instruction> makeBr(BlockPtr target);
 
     // br i1 <condition>, label <onTrue>, label <onFalse>
     shared_ptr<Instruction> makeCondBr(
         ValuePtr condition,
-        shared_ptr<BasicBlock> onTrue,
-        shared_ptr<BasicBlock> onFalse);
+        BlockPtr onTrue,
+        BlockPtr onFalse);
+
+    // switch <ty> <value>, label <default_dest> [ <ty> <case_val>, label <case_dest>...]
+    shared_ptr<Instruction> makeSwitch(
+        ValuePtr value,
+        BlockPtr defaultBlock,
+        const vector<pair<ValuePtr, BlockPtr>>& cases);
 }

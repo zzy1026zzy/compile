@@ -13,7 +13,6 @@
 
 using namespace std;
 using namespace frontend;
-using BlockPtr = shared_ptr<midend::BasicBlock>;
 
 namespace midend {
 struct ConstExpResult {
@@ -29,8 +28,8 @@ public:
     const Module& getModule() const;        // 读取module
     
     // ------------生成LLVM IR的工具函数------------
-    shared_ptr<Function> createFunc(const frontend::Node& node);
-    ConstExpResult evalConstExp(const frontend::Node& node);
+    shared_ptr<Function> createFunc(const Node& node);
+    ConstExpResult evalConstExp(const Node& node);
     shared_ptr<Function> makeExternalFunc(const string& name);
 
     shared_ptr<BasicBlock> createBlock(const string& name);
@@ -39,17 +38,20 @@ public:
     ValuePtr BooltoInt(ValuePtr value);
 
     // ------------生成LLVM IR的核心函数------------
-    void emitFunc(const frontend::Node& node);
-    void emitBlock(const frontend::Node& node);
-    void emitDecl(const frontend::Node& node);
-    void emitDef(const frontend::Node& node); // 包含了VarDef和ConstDef
-    void emitScalarDef(const frontend::Node& node);
-    void emitArrayDef(const frontend::Node& node);
+    void emitFunc(const Node& node);
+    void emitBlock(const Node& node);
+    void emitDecl(const Node& node);
+    void emitDef(const Node& node); // 包含了VarDef和ConstDef
+    void emitScalarDef(const Node& node);
+    void emitArrayDef(const Node& node);
 
-    void emitStmt(const frontend::Node& node);
-    void emitPrintf(const frontend::Node& node);
-    void emitIf(const frontend::Node& node);
-    void emitWhile(const frontend::Node& node);
+    // Stmt 部分
+    void emitStmt(const Node& node);
+    void emitPrintf(const Node& node);
+    void emitIf(const Node& node);
+    void emitWhile(const Node& node);
+    void emitSwitch(const Node& node);
+    void emitCaseStmt(const Node& node);
 
     void emitCond(const Node& node, const BlockPtr& onTrue, const BlockPtr& onFalse);
     void emitLOrExp(const Node& node, const BlockPtr& onTrue, const BlockPtr& onFalse);
@@ -57,13 +59,13 @@ public:
     ValuePtr emitEqExp(const Node& node);
     ValuePtr emitRelExp(const Node& node);
 
-    ValuePtr emitExp(const frontend::Node& node);
-    ValuePtr emitUnaryExp(const frontend::Node& node);
+    ValuePtr emitExp(const Node& node);
+    ValuePtr emitUnaryExp(const Node& node);
     ValuePtr emitCall(const shared_ptr<Function>& function,
                             const vector<ValuePtr>& args);
-    ValuePtr emitAddExp(const frontend::Node& node);
-    ValuePtr emitMulExp(const frontend::Node& node);
-    ValuePtr emitLValAddress(const frontend::Node& node);
+    ValuePtr emitAddExp(const Node& node);
+    ValuePtr emitMulExp(const Node& node);
+    ValuePtr emitLValAddress(const Node& node);
 
     // scope管理
     void enterScope();

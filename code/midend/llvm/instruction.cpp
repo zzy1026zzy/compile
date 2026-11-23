@@ -122,6 +122,19 @@ namespace midend {
                 }
                 break;
             }
+            case Opcode::Switch: {
+                // swtich语句
+                string result = "switch " + operands[0]->type.toString() + " " + operands[0]->ref() +
+                    ", label " + operands[1]->ref() + " [";
+
+                // case语句
+                for (int i = 2; i < operands.size(); i += 2) {
+                    result += "\n  " + operands[i]->type.toString() + " " + operands[i]->ref() +
+                        ", label " + operands[i + 1]->ref();
+                }
+                result += "\n]";
+                return result;
+            }
         }
         throw std::runtime_error("Unsupported IR opcode");
     }
@@ -266,7 +279,7 @@ namespace midend {
     }
 
     // br label <target>
-    shared_ptr<Instruction> makeBr(shared_ptr<BasicBlock> target) {
+    shared_ptr<Instruction> makeBr(BlockPtr target) {
         auto inst = make_shared<Instruction>();
         inst->opcode = Opcode::Br;
         inst->operands.push_back(target);
@@ -275,12 +288,28 @@ namespace midend {
 
     // br i1 <cond>, label <T>, label <F>
     shared_ptr<Instruction> makeCondBr
-        (ValuePtr condition, shared_ptr<BasicBlock> onTrue, shared_ptr<BasicBlock> onFalse) {
+        (ValuePtr condition, BlockPtr onTrue, BlockPtr onFalse) {
         auto inst = make_shared<Instruction>();
         inst->opcode = Opcode::Br;
         inst->operands.push_back(condition);
         inst->operands.push_back(onTrue);
         inst->operands.push_back(onFalse);
+        return inst;
+    }
+
+    // switch <ty> <value>, label <default_dest> [ <ty> <case_val>, label <case_dest>...]
+    shared_ptr<Instruction> makeSwitch(
+        ValuePtr value,
+        BlockPtr defaultBlock,
+        const vector<pair<ValuePtr, BlockPtr>>& cases) {
+        auto inst = make_shared<Instruction>();
+        inst->opcode = Opcode::Switch;
+        inst->operands.push_back(value);
+        inst->operands.push_back(defaultBlock);
+        for (const auto& casePair : cases) {
+            inst->operands.push_back(casePair.first);  // case value
+            inst->operands.push_back(casePair.second); // case destination block
+        }
         return inst;
     }
 }

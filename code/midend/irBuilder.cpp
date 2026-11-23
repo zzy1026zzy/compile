@@ -43,7 +43,7 @@ namespace {
 
 namespace midend {
     
-    void IRBuilder::build(const frontend::Node& root) {
+    void IRBuilder::build(const Node& root) {
         // 初始化作用域
         cur_scope_num = 1; 
         curScope = allScope[0];
@@ -70,7 +70,7 @@ namespace midend {
     // ------------生成LLVM IR的工具函数------------
 
     // FuncDef → FuncType Ident '(' [FuncFParams] ')' Block
-    shared_ptr<Function> IRBuilder::createFunc(const frontend::Node& node) {
+    shared_ptr<Function> IRBuilder::createFunc(const Node& node) {
         auto function = make_shared<Function>();
         if (node.getType() == NodeType::MAIN_FUNC_DEF) {
             function->name = "main";
@@ -113,7 +113,7 @@ namespace midend {
     }
 
     // 用于计算常量表达式的值，返回ConstExpResult类型
-    ConstExpResult IRBuilder::evalConstExp(const frontend::Node& node) {
+    ConstExpResult IRBuilder::evalConstExp(const Node& node) {
         switch(node.getType()) {
             case NodeType::EXP:
             case NodeType::CONST_EXP:
@@ -246,7 +246,7 @@ namespace midend {
             return false;
         }
         const auto op = block->instructions.back()->opcode;
-        return op == Opcode::Ret || op == Opcode::Br;
+        return op == Opcode::Ret || op == Opcode::Br || op == Opcode::Switch;
     }
 
     // SysY 的比较结果再次参与运算时，按 int 型的 0 或 1 使用。
@@ -268,7 +268,7 @@ namespace midend {
     // ------------生成LLVM IR的核心函数------------
 
     // 函数定义：创建function对象，添加到module.functions
-    void IRBuilder::emitFunc(const frontend::Node& node) {
+    void IRBuilder::emitFunc(const Node& node) {
         auto function = createFunc(node);
         module.functions.push_back(function);
         
@@ -329,7 +329,7 @@ namespace midend {
         curFunction.reset();
     }
 
-    void IRBuilder::emitBlock(const frontend::Node& node) {
+    void IRBuilder::emitBlock(const Node& node) {
         for (const auto& childPtr : node.getChildren()) {
             // 获取Blockitem
             auto& child = *childPtr;
@@ -354,7 +354,7 @@ namespace midend {
         }
     }
 
-    void IRBuilder::emitDecl(const frontend::Node& node) {
+    void IRBuilder::emitDecl(const Node& node) {
         // Decl → ConstDecl | VarDecl
         // 遍历Decl的子节点，处理ConstDecl和VarDecl
         for (const auto& childPtr : node.getChildren()) {
@@ -372,7 +372,7 @@ namespace midend {
     
     // VarDef → Ident [ '[' ConstExp ']' ] [ '=' InitVal ]
     // ConstDef → Ident [ '[' ConstExp ']' ] '=' ConstInitVal
-    void IRBuilder::emitDef(const frontend::Node& node) {
+    void IRBuilder::emitDef(const Node& node) {
         string name = node.getChild(0).node2token().getWord();
         auto symbol = curScope->findCurSymbol(name);
         visibleSymbols.insert(symbol.get());
@@ -386,7 +386,7 @@ namespace midend {
         }
     }
 
-    void IRBuilder::emitScalarDef(const frontend::Node& node) {  
+    void IRBuilder::emitScalarDef(const Node& node) {  
         string name = node.getChild(0).node2token().getWord();
         auto symbol = curScope->findCurSymbol(name);
 
@@ -398,7 +398,7 @@ namespace midend {
                         Kind::Integer : Kind::Char;
 
         // InitVal → Exp
-        const frontend::Node* initExp = nullptr;
+        const Node* initExp = nullptr;
         for(const auto& childPtr : node.getChildren()) {
             if(childPtr->getType() == initKind) {
                 if (childPtr->getChildren().size() == 1 &&
@@ -446,7 +446,7 @@ namespace midend {
         }
     }
 
-    void IRBuilder::emitArrayDef(const frontend::Node& node) {
+    void IRBuilder::emitArrayDef(const Node& node) {
         string name = node.getChild(0).node2token().getWord();
         auto symbol = curScope->findCurSymbol(name);
 
@@ -463,7 +463,7 @@ namespace midend {
 
         // 获取初始化值表达式列表
         // InitVal → '{' [ Exp { ',' Exp } ] '}' | StringConst
-        const frontend::Node* initValNode = nullptr;
+        const Node* initValNode = nullptr;
         for (const auto& childPtr : node.getChildren()) {
             if (childPtr->getType() == initKind) {
                 initValNode = childPtr.get();
@@ -477,7 +477,7 @@ namespace midend {
                            initValNode->getChild(0).getType() == NodeType::TOKEN_NODE &&
                            initValNode->getChild(0).node2token().getType() == TokenType::LBRACE;
 
-        vector<const frontend::Node*> initExps;
+        vector<const Node*> initExps;
         if (hasListInit) {
             const auto expKind = isConst ? NodeType::CONST_EXP : NodeType::EXP;
             for (const auto& childPtr : initValNode->getChildren()) {
@@ -594,10 +594,10 @@ namespace midend {
         }
     }
     
-    void IRBuilder::emitStmt(const frontend::Node& node) {
+    void IRBuilder::emitStmt(const Node& node) {
         // 1. Stmt -> return [Exp]; 
         if (node.getChild(0).getType() == NodeType::TOKEN_NODE &&
-            node.getChild(0).node2token().getType() == frontend::TokenType::RETURNTK) {
+            node.getChild(0).node2token().getType() == TokenType::RETURNTK) {
 
             ValuePtr returnValue;
             for (const auto& child : node.getChildren()) {
@@ -666,17 +666,23 @@ namespace midend {
             return;
         }
 
+        // 9. Stmt → 'switch' '(' Exp ')' '{' { CaseStmt } '}'
+        if (node.getChild(0).getType() == NodeType::TOKEN_NODE &&
+            node.getChild(0).node2token().getType() == TokenType::SWITCHTK) {
+            emitSwitch(node);
+            return;
+        }
+
         // Stmt → Exp ';'
         for (const auto& childPtr : node.getChildren()) {
             auto& child = *childPtr;
             if(child.getType() == NodeType::EXP) {
                 emitExp(child);
             }
-            // 其他类型的语句处理可以在这里添加
         }
     }
 
-    void IRBuilder::emitPrintf(const frontend::Node& node) {
+    void IRBuilder::emitPrintf(const Node& node) {
         const auto format = decodeString(node.getChild(2).node2token().getWord());
         vector<ValuePtr> args;
         for (const auto& child : node.getChildren()) {
@@ -716,7 +722,7 @@ namespace midend {
         }
     }
 
-    void IRBuilder::emitIf(const frontend::Node& node) {
+    void IRBuilder::emitIf(const Node& node) {
         // Stmt → 'if' '(' Cond ')' Stmt1 [ 'else' Stmt2 ] (BasicBlock3)
         const bool hasElse = node.getChildren().size() > 5;
         auto thenBlock = createBlock("if_then");
@@ -806,7 +812,7 @@ namespace midend {
         }
     }
 
-    ValuePtr IRBuilder::emitEqExp(const frontend::Node& node) {
+    ValuePtr IRBuilder::emitEqExp(const Node& node) {
         // EqExp → RelExp { ('==' | '!=') RelExp }
         ValuePtr result = emitRelExp(node.getChild(0));
         for (int i = 1; i < node.getChildren().size(); i += 2) {
@@ -829,7 +835,7 @@ namespace midend {
         return result;
     }
 
-    ValuePtr IRBuilder::emitRelExp(const frontend::Node& node) {
+    ValuePtr IRBuilder::emitRelExp(const Node& node) {
         // RelExp → AddExp { ('<' | '>' | '<=' | '>=') AddExp }
         ValuePtr result = emitAddExp(node.getChild(0));
         for (int i = 1; i < node.getChildren().size(); i += 2) {
@@ -866,7 +872,7 @@ namespace midend {
     }
 
     
-    void IRBuilder::emitWhile(const frontend::Node& node) {
+    void IRBuilder::emitWhile(const Node& node) {
         // Stmt → 'while' '(' Cond ')' Stmt
         auto condBlock = createBlock("while_cond");
         auto bodyBlock = createBlock("while_body");
@@ -892,8 +898,79 @@ namespace midend {
         startBlock(endBlock);
     }
 
+    void IRBuilder::emitSwitch(const Node& node) {
+        // Stmt → 'switch' '(' Exp ')' '{' { CaseStmt } '}'
+        auto switchValue = emitExp(node.getChild(2));
+        auto endBlock = createBlock("switch_end");
+        auto defaultBlock = endBlock;  // 默认分支指向endBlock，如果没有default分支
+        
+        // 各个case分支的容器
+        vector<pair<const Node*, BlockPtr>> casesNodes;
+        vector<pair<ValuePtr, BlockPtr>> cases;
+        
+        // 第一遍：收集所有case的值和对应的Block
+        for (const auto& childPtr : node.getChildren()) {
+            auto& child = *childPtr;
+            if(child.getType() != NodeType::CASE_STMT) {
+                continue;
+            }
+
+            bool isDefault = child.getChild(0).node2token().getType() == TokenType::DEFAULTTK;
+
+            if (isDefault) {
+                // 处理default分支
+                defaultBlock = createBlock("switch_default");
+                casesNodes.emplace_back(childPtr.get(), defaultBlock);
+                continue;
+            }
+            else {
+                // 处理case语句
+                auto caseValue = emitExp(child.getChild(1));
+                auto caseBlock = createBlock("switch_case");
+                casesNodes.emplace_back(childPtr.get(), caseBlock);
+                cases.emplace_back(caseValue, caseBlock);
+            }
+        }
+
+
+        auto switchInst = makeSwitch(switchValue, defaultBlock, cases);
+        curBlock->instructions.push_back(switchInst);
+
+        // 第二遍：生成每个case和default的语句，建立br连接
+        breakTargets.push_back(endBlock);
+        for(int i = 0; i < casesNodes.size(); ++i) {
+            auto& [caseNode, caseBlock] = casesNodes[i];
+            startBlock(caseBlock);
+            emitCaseStmt(*caseNode);
+             
+            if (!isTerminated(curBlock)) {
+                auto next = (i + 1 < casesNodes.size()) ? casesNodes[i + 1].second : endBlock;
+                curBlock->instructions.push_back(makeBr(next));
+            }
+        }
+        breakTargets.pop_back();
+        startBlock(endBlock);
+    }
+
+    // CaseStmt → 'case' Number ':' { Stmt }
+    //          | 'default' ':' { Stmt }
+    void IRBuilder::emitCaseStmt(const Node& node) {
+
+        // case/default语句的第一个stmt索引
+        bool isDefault = node.getChild(0).node2token().getType() == TokenType::DEFAULTTK;
+        int firstStmt = isDefault ? 2 : 3; 
+
+        for (int i = firstStmt; i < node.getChildren().size(); ++i) {
+            if(isTerminated(curBlock)) {
+                startBlock(createBlock("dead"));
+            }
+            emitStmt(node.getChild(i));
+        }
+            
+    }
+
     // 每一个元素对应成分的value子类构造，instruction为llvm的操作
-    ValuePtr IRBuilder::emitExp(const frontend::Node& node) {
+    ValuePtr IRBuilder::emitExp(const Node& node) {
         switch (node.getType()) {
             case NodeType::EXP: {
                 return emitExp(node.getChild(0));
@@ -962,7 +1039,7 @@ namespace midend {
         }
     }
 
-    ValuePtr IRBuilder::emitUnaryExp(const frontend::Node& node) {
+    ValuePtr IRBuilder::emitUnaryExp(const Node& node) {
         // UnaryExp → PrimaryExp
         if (node.getChildren().size() == 1) {
             return emitExp(node.getChild(0));
@@ -1078,7 +1155,7 @@ namespace midend {
     }
 
     // 数组阶段补 a[i] 的地址计算
-    ValuePtr IRBuilder::emitLValAddress(const frontend::Node& node) {
+    ValuePtr IRBuilder::emitLValAddress(const Node& node) {
         string name = node.getChild(0).node2token().getWord();
         auto base = findVisibleSymbol(name)->getIRValue();
 
@@ -1103,7 +1180,7 @@ namespace midend {
         throw runtime_error("No visible IR symbol: " + name);
     }
 
-    ValuePtr IRBuilder::emitAddExp(const frontend::Node& node) {
+    ValuePtr IRBuilder::emitAddExp(const Node& node) {
         // AddExp: Add 或 Sub
         ValuePtr result = emitExp(node.getChild(0));
         for (int i = 1; i < node.getChildren().size(); i += 2) {
@@ -1130,7 +1207,7 @@ namespace midend {
         return result;
     }
 
-    ValuePtr IRBuilder::emitMulExp(const frontend::Node& node) {
+    ValuePtr IRBuilder::emitMulExp(const Node& node) {
         // MulExp: Mul 或 Div 或 Rem
         ValuePtr result = emitExp(node.getChild(0));
         for (int i = 1; i < node.getChildren().size(); i += 2) {
