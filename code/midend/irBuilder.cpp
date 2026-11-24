@@ -392,37 +392,38 @@ namespace midend {
 
         // 区分VarDef和ConstDef
         const bool isConst = symbol->isConst();
+        const bool isStatic = symbol->isStatic();
         const auto initKind = isConst ? NodeType::CONST_INIT_VAL
                                       : NodeType::INIT_VAL;
-        Kind varKind = (symbol->getBType() == BType::INT) ? 
-                        Kind::Integer : Kind::Char;
+        const auto expKind = isConst ? NodeType::CONST_EXP : NodeType::EXP;
+        const auto varKind = (symbol->getBType() == BType::INT) ? 
+                             Kind::Integer : Kind::Char;
 
-        // InitVal → Exp
+        // 初始化节点：Var → Exp，Const → ConstExp
         const Node* initExp = nullptr;
         for(const auto& childPtr : node.getChildren()) {
             if(childPtr->getType() == initKind) {
                 if (childPtr->getChildren().size() == 1 &&
-                    childPtr->getChild(0).getType() == NodeType::EXP) {
+                    childPtr->getChild(0).getType() == expKind) {
                     initExp = &childPtr->getChild(0);
                 }
                 break;
             }
         }
 
-        // 区分全局变量和局部变量
-        if(curScope->getScopeNum() == 1) {
-            // 全局变量: Globle指令
-            auto globalVar = make_shared<GlobalVariable>();
-            globalVar->name = name;
-            globalVar->isConstant = isConst;
-            globalVar->type.kind = varKind;
-            globalVar->initValue = initExp ? evalConstExp(*initExp).value : 0;
+        // 全局变量和 static 局部变量
+        if(curScope->getScopeNum() == 1 || isStatic) {
+            auto globalName = isStatic ? curFunction->name + "." + name : name;
+            auto globalValue = initExp ? evalConstExp(*initExp).value : 0;
+
+            auto globalVar = makeGlobal(globalName, Type{varKind}, globalValue, isStatic, isConst);
 
             module.globalVariables.push_back(globalVar);
             symbol->setIRValue(globalVar);
         } 
+        // 非静态局部变量
         else {
-            // 局部变量: alloca指令
+            // alloca指令
             auto allocaInst = makeAlloca(newValueName(), Type{varKind});
             curBlock->instructions.push_back(allocaInst);
             symbol->setIRValue(allocaInst);
@@ -452,14 +453,16 @@ namespace midend {
 
         // 区分VarDef和ConstDef
         const bool isConst = symbol->isConst();
+        const bool isStatic = symbol->isStatic();
         const auto initKind = isConst ? NodeType::CONST_INIT_VAL
                                       : NodeType::INIT_VAL;
-
-        // 获取数组大小和类型
+        const auto arrayKind = (symbol->getBType() == BType::INT) ? 
+                             Kind::IntArray : Kind::CharArray;
+        
+        
+        // 获取数组大小
         int arraySize;
         arraySize = evalConstExp(node.getChild(2)).value;
-        Kind arrayKind = (symbol->getBType() == BType::INT) ? 
-                         Kind::IntArray : Kind::CharArray;
 
         // 获取初始化值表达式列表
         // InitVal → '{' [ Exp { ',' Exp } ] '}' | StringConst
@@ -499,16 +502,10 @@ namespace midend {
             initBytes = decodeString(initValNode->getChild(0).node2token().getWord());
         }
 
-        // 全局变量：生成GlobalVariable对象
-        if(curScope->getScopeNum() == 1) {
-            Kind arrayKind = (symbol->getBType() == BType::INT) ? 
-                           Kind::IntArray : Kind::CharArray;
-
-            auto globalVar = make_shared<GlobalVariable>();
-            globalVar->name = name;
-            globalVar->isConstant = isConst;
-            globalVar->type.kind = arrayKind;
-            globalVar->type.arraySize = arraySize;
+        // 全局变量和static局部变量
+        if(curScope->getScopeNum() == 1 || isStatic) {
+            auto globalName = isStatic ? curFunction->name + "." + name : name;
+            auto globalType = Type{arrayKind, arraySize};
 
             // 初始化数组的值
             vector<ValuePtr> initValues;
@@ -531,13 +528,13 @@ namespace midend {
 
                 initValues.push_back(constant);
             }
-            globalVar->initValues = initValues;
 
-            module.globalVariables.push_back(globalVar);
-            symbol->setIRValue(globalVar);
+            auto globalArray = makeGlobal(globalName, globalType, initValues, isStatic, isConst);
+            module.globalVariables.push_back(globalArray);
+            symbol->setIRValue(globalArray);
         } 
 
-        // 局部变量：生成alloca指令
+        // 非静态局部变量
         else {
             Kind elementKind = (arrayKind == Kind::IntArray)
                        ? Kind::Integer : Kind::Char;

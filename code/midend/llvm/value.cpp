@@ -24,7 +24,9 @@ namespace midend {
     }
 
     string GlobalVariable::toString() const {
-        string result = ref() + (isConstant ? " = constant " : " = global ") 
+        string result = ref() +  " = " 
+            + (isInternal ? "internal " : "")
+            + (isConstant ? "constant " : "global ") 
             + type.toString() + " ";
 
         if(type.kind != Kind::IntArray && type.kind != Kind::CharArray) {
@@ -49,5 +51,29 @@ namespace midend {
         constant->type = type;
         constant->value = value;
         return constant;
+    }
+
+    // @<name> = [internal] global <type> <init>
+    shared_ptr<GlobalVariable> makeGlobal(string name, Type type, int init, 
+            bool isInternal, bool isConstant) {
+        auto global = make_shared<GlobalVariable>();
+        global->name = name; 
+        global->type = type;
+        global->initValue = init;
+        global->isInternal = isInternal;
+        global->isConstant = isConstant;
+        return global;
+    }
+
+    // @<name> = [internal] global <type> [<initValues>]
+    shared_ptr<GlobalVariable> makeGlobal(string name, Type type, const vector<ValuePtr>& initValues, 
+            bool isInternal, bool isConstant) {
+        auto global = make_shared<GlobalVariable>();
+        global->name = name; 
+        global->type = type;
+        global->initValues = initValues;
+        global->isInternal = isInternal;
+        global->isConstant = isConstant;
+        return global;
     }
 }

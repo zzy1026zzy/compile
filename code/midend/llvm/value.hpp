@@ -18,8 +18,9 @@ namespace midend {
     public:
         Type type;
         string name;
-        virtual string ref() const = 0; 
+        bool isInternal = false; // 用于全局变量，表示是否为静态变量
 
+        virtual string ref() const = 0; 
         virtual string toString() const { return ref(); }
         virtual ~Value() = default;
     };
@@ -57,4 +58,10 @@ namespace midend {
 
     // ------------- 构造指令工厂 ------------- 
     ValuePtr makeIntConstant(Type type, int value);
+
+    shared_ptr<GlobalVariable> makeGlobal(
+        string name, Type type, int init, bool isInternal, bool isConstant);
+    
+    shared_ptr<GlobalVariable> makeGlobal(
+        string name, Type type, const vector<ValuePtr>& initValues, bool isInternal, bool isConstant);
 }

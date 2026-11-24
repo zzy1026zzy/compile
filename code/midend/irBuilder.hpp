@@ -75,7 +75,7 @@ public:
     string newValueName();
 
 private:
-    // 保存的函数和基本块
+    // irBuilder遍历中，当前所在函数和基本块
     Module module;
     shared_ptr<Function> curFunction;
     shared_ptr<BasicBlock> curBlock;
