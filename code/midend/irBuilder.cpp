@@ -301,8 +301,7 @@ namespace midend {
             }
 
             // 生成alloca指令
-            auto allocaInst = makeAlloca(newValueName(), arg.type);
-            curBlock->instructions.push_back(allocaInst);
+            auto allocaInst = emitLocalAlloca(arg.name, arg.type);
 
             // 生成store指令
             auto storeInst = makeStore(make_shared<Argument>(arg), allocaInst);
@@ -413,7 +412,12 @@ namespace midend {
 
         // 全局变量和 static 局部变量
         if(curScope->getScopeNum() == 1 || isStatic) {
-            auto globalName = isStatic ? curFunction->name + "." + name : name;
+            // fix: 不同作用域的同名 static
+            auto globalName = name;
+            if (isStatic) {
+                auto scopeId = curScope->getScopeNum();
+                globalName = curFunction->name + ".s" + to_string(scopeId) + "." + name;
+            }
             auto globalValue = initExp ? evalConstExp(*initExp).value : 0;
 
             auto globalVar = makeGlobal(globalName, Type{varKind}, globalValue, isStatic, isConst);
@@ -424,8 +428,7 @@ namespace midend {
         // 非静态局部变量
         else {
             // alloca指令
-            auto allocaInst = makeAlloca(newValueName(), Type{varKind});
-            curBlock->instructions.push_back(allocaInst);
+            auto allocaInst = emitLocalAlloca(name, Type{varKind});
             symbol->setIRValue(allocaInst);
 
             // 如果有初始化值，生成store指令
@@ -504,7 +507,12 @@ namespace midend {
 
         // 全局变量和static局部变量
         if(curScope->getScopeNum() == 1 || isStatic) {
-            auto globalName = isStatic ? curFunction->name + "." + name : name;
+            // fix: 不同作用域的同名 static
+            auto globalName = name;
+            if (isStatic) {
+                auto scopeId = curScope->getScopeNum();
+                globalName = curFunction->name + ".s" + to_string(scopeId) + "." + name;
+            }
             auto globalType = Type{arrayKind, arraySize};
 
             // 初始化数组的值
@@ -539,8 +547,7 @@ namespace midend {
             Kind elementKind = (arrayKind == Kind::IntArray)
                        ? Kind::Integer : Kind::Char;
 
-            auto allocaInst = makeAlloca(newValueName(), Type{arrayKind, arraySize});
-            curBlock->instructions.push_back(allocaInst);
+            auto allocaInst = emitLocalAlloca(name, Type{arrayKind, arraySize});
             symbol->setIRValue(allocaInst);
 
             if(hasListInit || hasStringInit) {          
@@ -589,6 +596,27 @@ namespace midend {
                 }
             }
         }
+    }
+
+    shared_ptr<Instruction> IRBuilder::emitLocalAlloca(
+        const string& name, Type storageType) {
+        auto irName = "addr." + to_string(curScope->getScopeNum()) + "." + name;
+        auto allocaInst = makeAlloca(irName, storageType);
+
+        // fix：将alloca指令插入到当前函数的入口块中，在函数开始时分配空间
+        auto frontBlock = curFunction->basicBlocks.front();
+        auto& instructions = frontBlock->instructions;
+        auto insertPos = frontBlock->instructions.end();
+
+        // 默认插到末尾：入口块为空，或目前只有 alloca。
+        for(auto it = instructions.begin(); it != instructions.end(); ++it) {
+            if ((*it)->opcode != Opcode::Alloca) {
+                insertPos = it;
+                break;
+            }
+        }
+        instructions.insert(insertPos, allocaInst);
+        return allocaInst;
     }
     
     void IRBuilder::emitStmt(const Node& node) {
@@ -691,6 +719,7 @@ namespace midend {
         // printf的实现：遍历format字符串，遇到%时处理格式化输出，否则直接输出字符
         const auto putInt = makeExternalFunc("put_int");
         const auto putChar = makeExternalFunc("put_char");
+        const auto putString = makeExternalFunc("put_string");
         int nextArg = 0;
         for (int i = 0; i < format.size(); i++) {
             if (format[i] == '%' && i + 1 < format.size()) {
@@ -706,8 +735,9 @@ namespace midend {
                     continue;
                 }
                 else if (spec == 's') {
-                    // TODO: 处理 %s 的情况，需要实现数组支持
-                    throw runtime_error("printf %s requires array support");
+                    emitCall(putString, {args.at(nextArg++)});
+                    i++;
+                    continue;
                 }
             }
 

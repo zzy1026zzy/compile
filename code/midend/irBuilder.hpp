@@ -44,6 +44,7 @@ public:
     void emitDef(const Node& node); // 包含了VarDef和ConstDef
     void emitScalarDef(const Node& node);
     void emitArrayDef(const Node& node);
+    shared_ptr<Instruction> emitLocalAlloca(const string& name, Type storageType);
 
     // Stmt 部分
     void emitStmt(const Node& node);

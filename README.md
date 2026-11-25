@@ -43,7 +43,7 @@ module.hpp	整个程序的容器，保存全局变量和函数，并提供遍历
 
 ### 指导书对照
 
-按 [LLVM-2026.md](doc/instruction/LLVM-2026.md) 阅读。第二、三章的标量整数部分已验证并提交（`b186178`）。
+按 [LLVM-2026.md](doc/instruction/LLVM-2026.md) 阅读。
 
 #### 第二章：主函数与常量表达式（完成）
 
@@ -79,7 +79,7 @@ module.hpp	整个程序的容器，保存全局变量和函数，并提供遍历
 - 目前的emitDef我感觉如果完全承担exp/数组/conststring从node到llvm节点到llvm ir指令生成的，非常复杂，可以把这三个分开
 - 更好地构造llvm指令的方式，现在每一个指令都直接在emit里面写我觉得很不清晰，每个instruction可以在构造的地方用注释写出来文法，提供比较统一的makexxx"构造方式
 
-#### **第七章、第十一章（数组）：一维数组和字符串初值。**（完成）
+#### 第七章、第十一章（数组）：一维数组和字符串初值。（完成）
 
 - 要求：先支持 `[N x i32]`、`[N x i8]`、全局和局部数组初始化；把 `a[i]` 的地址计算放进 `emitLValAddress()`，生成 GEP 后仍用 `load/store`。接着接通数组传参，再支持 `char[]` / `const char[]` 的字符串字节初始化（短则补零，长则截断）。
 
@@ -99,7 +99,7 @@ call void @set(i32* %first)
 - 数组验收：定义 `void set(int a[]){ a[1]=7; }`，在 `main` 中执行 `int a[3]={2}; set(a); printf("%d %d\n", a[1], a[2]);`，输出 `7 0`。
 - 字符串验收：在 `main` 中执行 `char a[4]="ab"; char b[ 2]="abc"; printf("%s %d %c\n", a, (int)a[3], b[1]);`，输出 `ab 0 b`。`b` 没有结尾空字节，按元素验收，不用 `%s` 读取它。
 
-#### **第五、六章：条件、短路和循环。**
+#### 第五、六章：条件、短路和循环。（完成）
 
 - 要求：先用 `icmp` 和 `br` 做 `if/else`，再令 `&&`、`||` 根据左边结果决定是否进入右边的块。随后给 `while` 建条件块、循环体和出口；`continue` 回条件块，`break` 去出口。每个基本块要以终结指令收尾。
 - 第五章验收：定义 `int hit(){ put_int(9); return 1; }`，在 `main` 中执行 `if (1 || hit()) put_int(1);`，只输出 `1`，不会输出 `9`。
@@ -115,7 +115,7 @@ call void @set(i32* %first)
 - 添加了icmp的cond参数，支持不同类型比较
 - 添加了br命令的两种生成方式，支持有条件和无条件跳转
 
-#### 第九章：switch语句 
+#### 第九章：switch语句（完成） 
 
 - 第九章：接通 `case/default`、没有 `break` 时的贯穿，以及 `switch` 与循环嵌套时的跳转目标。验收：`switch(1){case 1: put_int(1); case 2: put_int(2); break; default: put_int(9);}`，输出 `12`。
 
@@ -125,5 +125,16 @@ switch语句需要两遍来实现：
 - 第二遍：case语句的构建，每个case语句末尾的跳转（是break跳转到末尾，还是br自动贯穿到下一个块）
 
 
-#### 第十章：静态局部变量
+#### 第十章：静态局部变量（完成）
 - 第十章：静态局部变量绑定到唯一命名的全局存储；初值只设一次，再次调用保留状态。验收：定义 `int next(){ static int n; n=n+1; return n; }`，在 `main` 中依次执行 `put_int(next()); put_int(next());`，输出 `12`。
+
+实现思路：新增makeGlobal(globalName, globalType, initValues, isStatic, isConst)函数
+在全局变量分支同时处理静态变量
+
+#### 几处修复
+1、针对中间代码测试库C，第14个测试点ObjectCodeCompilationError的问题
+问题：在执行10000次while循环时，每次allocate变量会在函数结束时候才回收，导致栈溢出
+fix：创建emitLocalAlloca函数，将alloca指令插入到当前函数的入口块中，在函数开始时，只分配一次空间
+
+2、针对同一函数里，不同作用域的同名 static 会生成重复的 LLVM 全局定义
+fix：不同作用域的同名 static加上 curFunction->name + ".s" + to_string(scopeId)，进行唯一作用域区分
