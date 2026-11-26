@@ -158,3 +158,9 @@ fix：不同作用域的同名 static加上 curFunction->name + ".s" + to_string
 - `objectOffset(inst)` 查 `alloca` 分配的局部对象在哪里
 - `resultOffset(inst)` 查某条指令算出来的结果存在哪里
 - `frameSize()` 查函数入口总共要申请多少字节 **（按8向上取整）**
+
+#### 初步实现，直接在栈上存取
+mipsLoad逻辑：
+la $t1, scale    # 取全局变量 scale 的地址
+lw $t0, 0($t1)   # 从这个地址读出 7
+sw $t0, 8($sp)   # 把 7 保存为 LLVM 临时值 %3

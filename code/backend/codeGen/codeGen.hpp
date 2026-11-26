@@ -17,11 +17,29 @@ namespace backend {
 
     private:
         MipsModule mipsModule;
+        
+        void appendText(const string& line) {
+            mipsModule.textLines.push_back(line);
+        }
+
+        void storeResult(const Instruction& inst,const string& reg, const FrameLayout& frame) {
+            int offset = frame.getResOffset(inst);
+            appendText("sw " + reg + ", " + to_string(offset) + "($sp)");
+        }
 
         void mipsGlobal(const GlobalVariable& global);
         void mipsFunction(const Function& function);
         void mipsInstruction(const Instruction& inst,
                              const FrameLayout& frame, bool isMain);
+        
+        void loadValue(const Value& value, const string& reg,
+                       const FrameLayout& frame);
+        void loadAddress(const Value& address, const string& reg,
+                        const FrameLayout& frame);
+        void mipsStore(const Instruction& inst, const FrameLayout& frame);
+        void mipsLoad(const Instruction& inst, const FrameLayout& frame);
+
+        void mipsCompute(const Instruction& inst, const FrameLayout& frame);
         void mipsCall(const Instruction& inst, const FrameLayout& frame);
 
     };
