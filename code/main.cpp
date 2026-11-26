@@ -5,6 +5,7 @@
 #include "frontend/parser.hpp"
 #include "midend/smeAnalyzer.hpp"
 #include "midend/irBuilder.hpp"
+#include "backend/codeGen/codeGen.hpp"
 #include "error.hpp"
 
 using namespace std;
@@ -75,6 +76,13 @@ int main() {
 
     std::ofstream irOutput("llvm_ir.txt");
     irOutput << builder.getModule().toString();
+
+    // 调用CodeGenerator，完成MIPS代码生成
+    backend::CodeGenerator codeGen;
+    codeGen.generate(builder.getModule());
+
+    std::ofstream mipsOutput("mips.txt");
+    mipsOutput << codeGen.getModule().toString();
     
     return 0;
 }

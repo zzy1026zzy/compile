@@ -21,6 +21,7 @@ add_executable(Compiler
     midend/llvm/value.cpp
     midend/llvm/instruction.cpp
     midend/llvm/module.cpp
+    backend/codeGen/codeGen.cpp
 )
 
 target_include_directories(Compiler PRIVATE

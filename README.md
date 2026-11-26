@@ -138,3 +138,23 @@ fix：创建emitLocalAlloca函数，将alloca指令插入到当前函数的入�
 
 2、针对同一函数里，不同作用域的同名 static 会生成重复的 LLVM 全局定义
 fix：不同作用域的同名 static加上 curFunction->name + ".s" + to_string(scopeId)，进行唯一作用域区分
+
+### 后端代码生成
+
+#### codeGen：持有llvm的module对象，负责核心的mips代码生成
+
+- `generate()` 遍历 LLVM 模块里的全局对象和函数，返回 `MipsModule`。 
+- `mipsGlobal()` 把一个全局对象翻译成 `.data` 中的一项。
+- `mipsFunction()` 为当前函数建一个 `FrameLayout`，输出函数标签；遍历基本块，输出块标签、遍历指令。 
+- `mipsInstruction()` 对 `inst.opcode` 做一次总分派。
+- `mipsMemory()` 处理 `Load`、`Store` 和后续的 `Gep`。
+- `mipsCompute()` 处理算术`Add/Sub/Mul`、比较、位运算和类型转换。
+- `mipsControl()` 处理 `Br/Switch/Ret`。
+- `mipsCall()` 处理 `Call`。在这里把 `get_int`、`put_int`、`put_char` 翻译为 `syscall`，之后补普通函数调用。 
+
+#### frameLayout: 负责mips栈帧8字节对齐的要求
+
+- `FrameLayout(function)` 扫描指令对象，用 `nextOffset` 依次分配偏移量
+- `objectOffset(inst)` 查 `alloca` 分配的局部对象在哪里
+- `resultOffset(inst)` 查某条指令算出来的结果存在哪里
+- `frameSize()` 查函数入口总共要申请多少字节 **（按8向上取整）**
