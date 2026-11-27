@@ -25,10 +25,19 @@ namespace backend {
         return mipsModule;
     }
 
-    // 模块遍历：全局对象进 .data，函数进 .text。
+    // 模块遍历：全局对象进 .data
     void CodeGenerator::mipsGlobal(const GlobalVariable& global) {
-        string line = global.name + ": .word " + to_string(global.initValue);
-        mipsModule.dataLines.push_back(line);   
+        if (global.type.kind == Kind::Char) {
+            // 全局 char 输出 .byte
+            string line = global.name + ": .byte " + to_string(global.initValue);
+            appendData(line);
+        } 
+        else {
+            // 全局 int 输出 .align 2，再输出.word，保证字访问对齐。
+            appendData(".align 2");
+            string line = global.name + ": .word " + to_string(global.initValue);
+            appendData(line);
+        }
     }
 
     void CodeGenerator::mipsFunction(const Function& function) {
@@ -97,11 +106,18 @@ namespace backend {
             case Opcode::Mul:
             case Opcode::Sdiv:
             case Opcode::Srem:
+            case Opcode::Udiv:
+            case Opcode::Urem:
                 mipsCompute(inst, frame);
                 break;
 
             case Opcode::Call:
                 mipsCall(inst, frame);
+                break;
+
+            case Opcode::Zext:
+            case Opcode::Trunc:
+                mipsCast(inst, frame);
                 break;
         }
     }
@@ -146,9 +162,15 @@ namespace backend {
     void CodeGenerator::mipsLoad(const Instruction& inst, const FrameLayout& frame) {
         // load: [地址, 目标寄存器]。
         loadAddress(*inst.operands[0], "$t1", frame);
-        appendText("lw $t0, 0($t1)");
 
-        // 目前分配策略是将load的结果存储在栈上
+        if(inst.type.kind == Kind::Char) {
+            appendText("lbu $t0, 0($t1)");
+        } 
+        else {
+            appendText("lw $t0, 0($t1)");
+        }
+
+        // 将load的结果存储在栈上
         int offset = frame.getResOffset(inst);
         appendText("sw $t0, " + to_string(offset) + "($sp)");
     }
@@ -157,7 +179,13 @@ namespace backend {
         // Store: [值, 地址]。
         loadValue(*inst.operands[0], "$t0", frame);
         loadAddress(*inst.operands[1], "$t1", frame);
-        appendText("sw $t0, 0($t1)");
+
+        if(inst.type.kind == Kind::Char) {
+            appendText("sb $t0, 0($t1)");
+        } 
+        else {
+            appendText("sw $t0, 0($t1)");
+        }
     }
 
     void CodeGenerator::mipsCompute(const Instruction& inst, const FrameLayout& frame) {
@@ -184,8 +212,20 @@ namespace backend {
                 appendText("div $t0, $t1");
                 appendText("mfhi $t2");
                 break;
+            case Opcode::Udiv:
+                appendText("divu $t0, $t1");
+                appendText("mflo $t2");
+                break;
+            case Opcode::Urem:
+                appendText("divu $t0, $t1");
+                appendText("mfhi $t2");
+                break;
         }
-        // 将结果存储在栈上
+
+        // 计算结果是char类型，截断为8位
+        if(inst.type.kind == Kind::Char) {
+            appendText("andi $t2, $t2, 0xFF");
+        }
         storeResult(inst, "$t2", frame);
     }
 
@@ -208,6 +248,14 @@ namespace backend {
             return;
         }
 
+        if (funcName == "get_char") {
+            appendText("li $v0, 12");
+            appendText("syscall");
+            appendText("andi $v0, $v0, 0xFF"); // 截断为8位
+            storeResult(inst, "$v0", frame);
+            return;
+        }
+
         if (funcName == "put_char") {
             loadValue(*inst.operands[1], "$a0", frame);
             appendText("li $v0, 11");
@@ -227,6 +275,18 @@ namespace backend {
         if (inst.type.kind != Kind::Void) {
             storeResult(inst, "$v0", frame);
         }
+    }
+
+    void CodeGenerator::mipsCast(const Instruction& inst, const FrameLayout& frame) {
+        // 扩展或截断指令: [操作数]
+        loadValue(*inst.operands[0], "$t0", frame);
+
+        int mask = 255; // 0xFF
+        if (inst.opcode == Opcode::Zext && inst.operands[0]->type.kind == Kind::Bool) {
+            mask = 1; // 0x01
+        } 
+        appendText("andi $t1, $t0, " + to_string(mask));
+        storeResult(inst, "$t1", frame);
     }
     
 }

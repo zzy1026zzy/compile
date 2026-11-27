@@ -189,22 +189,15 @@ sum:
 20($sp)保存 $ra 回跳的位置，保证函数嵌套原来的返回地址也不会丢。
 
 3. loadValue/mipsStore()：`sum` 把 2、3 读取到新的局部变量的栈上
-下面摘了实际汇编中处理 a 和 b 的两小段：
+例子：读取参数 a：
 lw    $t0, 24($sp)    # loadValue：读到 main 传来的 2
 addiu $t1, $sp, 0     # mipsStore：算出局部变量 a 的地址
 sw    $t0, 0($t1)     # mipsStore：把 2 写进 a 的局部槽
 
-lw    $t0, 28($sp)    # loadValue：读到 main 传来的 3
-addiu $t1, $sp, 4     # mipsStore：算出局部变量 b 的地址
-sw    $t0, 0($t1)     # mipsStore：把 3 写进 b 的局部槽
-
 main 写的是 0、4($sp)，为什么 sum 读的是 24、28($sp)？ 
 因为进入 sum 把 $sp 降了 24 字节。用新的 $sp 加回 24，就找到了 main 原来写参数的地方。
 
-后面算 a + b 时，mipsLoad() 会从 a、b 的局部槽读出数，再各存到一个临时结果槽。
-`mipsCompute()` 接着通过 loadValue() 从这两个临时槽读数、做 add，把 5 存到 16($sp)。
-
-4. Ret 分支：带着 5 回到 main
+4. Ret 分支：带着返回值回到 main
 lw   $v0, 16($sp)     # 用 loadValue 取出 5，放进返回值寄存器
 lw   $ra, 20($sp)     # 取回返回地址
 addi $sp, $sp, 24     # 释放 sum 的栈帧，$sp 回到 main 的位置
@@ -212,3 +205,22 @@ jr   $ra              # 回到 main
 nop
 回到 main 后，就接上第 1 段的 sw $v0, 8($sp)。
 参数从栈上传进去，结果从 $v0 带回来，`$ra` 指明回哪里。
+
+#### 第四部分：字符标量和类型转换
+
+1. 存取 char：变量用 lbu/sb，临时槽继续用 lw/sw
+功能： char c = 'A'; 只写一个字节。以后读 c 时，用 lbu 把这个字节读成 0～255 的整数。
+
+| [`FrameLayout`](frameLayout.hpp) | `Alloca` 遇到 `Kind::Char` 就分配 1 字节。给 `int`、临时结果、`$ra` 分配 4 字节前，先把 `nextOffset` 向上对齐到 4 的倍数，整个栈帧仍按 8 字节对齐。 |
+| [`mipsGlobal()`](codeGen.cpp) | 全局 `char` 输出 `.byte`，和`.word`混排时输出 `.align 2`，保证字对齐。 |
+| [`mipsLoad()` / `mipsStore()`](codeGen.cpp) | 看 `inst.type.kind`：`Kind::Char` 用 `lbu/sb`，其他标量沿用 `lw/sw`。`mipsLoad()` 读完后，仍用 `storeResult(inst, "$t0", frame)` 写入临时槽。 |
+
+2. 显式转换：用 andi 只留下有效位
+函数实现：在 `mipsInstruction()` 加 Trunc 和 Zext 两个分支，转给同一个 mipsCast()
+
+3. char 运算：结果一算出来就截断
+函数实现： 在 `mipsCompute()` 里，加减乘复用现有指令。在最后的 storeResult() 前，判断 inst.type.kind == Kind::Char，是的话就追加 andi $t2, $t2, 255。
+除法和取模：`Udiv` 生成 divu 后用 mflo 取商，`Urem` 生成 divu 后用 mfhi 取余
+
+4. 读字符：`get_char`
+功能： MARS 的 syscall 12 读取字符

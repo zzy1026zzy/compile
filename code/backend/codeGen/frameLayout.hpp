@@ -11,6 +11,7 @@ namespace backend {
     class FrameLayout {
     public:
         explicit FrameLayout(const Function& function) {
+
             // 计算函数需要的最大栈空间
             int maxArg = 0;
             for (const auto& block : function.basicBlocks) {
@@ -21,17 +22,25 @@ namespace backend {
                     }
                 }
             }
-            int nextOffset = maxArg * 4; // 参数占用的栈空间，按4字节对齐
-            
+            // 参数占用的栈空间，按4字节对齐
+            int nextOffset = maxArg * 4; 
 
-            // 遍历函数的基本块和指令，计算每个alloca指令和有返回值的指令的栈偏移
+            // 遍历基本块和指令，计算alloca和有返回值的指令的栈偏移
             for (const auto& block : function.basicBlocks) {
                 for (const auto& inst : block->instructions) {
                     switch (inst->opcode) {
-                        // 分配栈空间, 初版只支持 int
                         case Opcode::Alloca: 
-                            objOffsets.emplace(inst.get(), nextOffset);
-                            nextOffset += 4;
+                            // Char 分配 1 字节
+                            if (inst->type.kind == Kind::Char) {
+                                objOffsets.emplace(inst.get(), nextOffset);
+                                nextOffset += 1;
+                            }
+                            // 其他分配 4 字节，按 4 字节对齐
+                            else {
+                                nextOffset = (nextOffset + 3) / 4 * 4; 
+                                objOffsets.emplace(inst.get(), nextOffset);
+                                nextOffset += 4;
+                            }
                             break;
                         
                         // 没有返回值，不需要分配栈空间
@@ -44,14 +53,17 @@ namespace backend {
                         // 有返回值的指令，需要分配栈空间
                         default:
                             if(inst->type.kind != Kind::Void) {
+                                nextOffset = (nextOffset + 3) / 4 * 4; // 对齐到4字节
                                 resOffsets.emplace(inst.get(), nextOffset);
                                 nextOffset += 4;
                             }
                     }
                 }
             }
+
             // 计算总的栈帧大小，8字节对齐
             if (function.name != "main") {
+                nextOffset = (nextOffset + 3) / 4 * 4; // 对齐到4字节
                 raOffset = nextOffset;
                 nextOffset += 4;
             }

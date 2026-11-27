@@ -18,6 +18,10 @@ namespace backend {
     private:
         MipsModule mipsModule;
         
+        void appendData(const string& line) {
+            mipsModule.dataLines.push_back(line);
+        }
+
         void appendText(const string& line) {
             mipsModule.textLines.push_back(line);
         }
@@ -41,6 +45,7 @@ namespace backend {
 
         void mipsCompute(const Instruction& inst, const FrameLayout& frame);
         void mipsCall(const Instruction& inst, const FrameLayout& frame);
+        void mipsCast(const Instruction& inst, const FrameLayout& frame);
 
     };
 
