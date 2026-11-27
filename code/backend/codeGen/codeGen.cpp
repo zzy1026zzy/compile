@@ -7,8 +7,17 @@ namespace backend {
             mipsGlobal(*global);
         }
 
+        // 函数：先生成main函数，再生成其他函数
         for (const auto& function : llvmModule.functions) {
-            mipsFunction(*function);
+            if (function->name == "main") {
+                mipsFunction(*function);
+            }
+        }
+
+        for (const auto& function : llvmModule.functions) {
+            if (function->name != "main") {
+                mipsFunction(*function);
+            }
         }
     }
 
@@ -26,11 +35,17 @@ namespace backend {
         FrameLayout frame(function);
         bool isMain = (function.name == "main");
 
-        // frameSize()计算栈帧大小, 在函数入口处一次性调整栈指针
-        mipsModule.textLines.push_back(function.name + ":");
+        // 函数：frameSize()计算栈帧大小, 在函数入口处一次性调整栈指针
+        appendText(function.name + ":");
         if(frame.frameSize() > 0) {
-            mipsModule.textLines.push_back
+            appendText
             ("    addi $sp, $sp, -" + to_string(frame.frameSize()));
+        }
+
+        // 函数：$ra保存返回地址
+        if(!isMain) {
+            appendText
+            ("    sw $ra, " + to_string(frame.getRaOffset()) + "($sp)");
         }
         
         // 遍历函数的基本块和指令
@@ -47,17 +62,25 @@ namespace backend {
                 break;
 
             case Opcode::Ret: {
-                // 在函数返回时恢复栈指针
-                if (frame.frameSize() > 0) {
-                    mipsModule.textLines.push_back
-                    ("    addi $sp, $sp, " + to_string(frame.frameSize()));
+                // $v0中保存返回值,$ra恢复返回地址
+                if(!isMain) {
+                    if(!inst.operands.empty()) {
+                        loadValue(*inst.operands[0], "$v0", frame);
+                    }
+                    appendText("    lw $ra, " + to_string(frame.getRaOffset()) + "($sp)");
                 }
+                // $sp恢复栈指针
+                if (frame.frameSize() > 0) {
+                    appendText("    addi $sp, $sp, " + to_string(frame.frameSize()));
+                }
+                // 函数返回：main函数退出程序，其他函数返回调用点
                 if (isMain) {
-                    mipsModule.textLines.push_back("    li $v0, 10");
-                    mipsModule.textLines.push_back("    syscall");
+                    appendText("    li $v0, 10");
+                    appendText("    syscall");
                 } 
                 else {
-                    mipsModule.textLines.push_back("    jr $ra");
+                    appendText("    jr $ra");
+                    appendText("    nop");
                 }
                 break;
             }
@@ -85,15 +108,25 @@ namespace backend {
 
     void CodeGenerator::loadValue(const Value& value, const string& reg,
                               const FrameLayout& frame) {
-        // 常量整数：加载立即数，直接li
-        if (const auto* constant = dynamic_cast<const ConstantInt*>(&value)) {
+        // 1. 整数常量：直接用 li 把数字放进寄存器
+        const ConstantInt* constant = dynamic_cast<const ConstantInt*>(&value);
+        if (constant != nullptr) {
             appendText("li " + reg + ", " + to_string(constant->value));
             return;
         }
 
-        // 局部变量：使用lw从栈中加载
-        const auto& def = dynamic_cast<const Instruction&>(value);
-        appendText("lw " + reg + ", " + to_string(frame.getResOffset(def)) + "($sp)");
+        // 2. 函数形参：从调用前预留的参数区读取形参
+        const Argument* arg = dynamic_cast<const Argument*>(&value);
+        if (arg != nullptr) {
+            int offset = frame.frameSize() + 4 * arg->index; // 参数区在栈帧的索引
+            appendText("lw " + reg + ", " + to_string(offset) + "($sp)");
+            return;
+        }
+
+        // 3. 指令结果：从当前函数的结果槽读取
+        const Instruction& def = dynamic_cast<const Instruction&>(value);
+        int offset = frame.getResOffset(def);
+        appendText("lw " + reg + ", " + to_string(offset) + "($sp)");
     }
 
     void CodeGenerator::loadAddress(const Value& address, const string& reg,
@@ -160,23 +193,39 @@ namespace backend {
         // 调用指令: [函数名, 参数1, 参数2, ...]。
         const auto& funcName = inst.operands[0]->name;
 
-        // 目前只支持io
+        // 支持io
         if (funcName == "get_int") {
             appendText("li $v0, 5");
             appendText("syscall");
             storeResult(inst, "$v0", frame);
+            return;
         }
 
         if (funcName == "put_int") {
             loadValue(*inst.operands[1], "$a0", frame);
             appendText("li $v0, 1");
             appendText("syscall");
+            return;
         }
 
         if (funcName == "put_char") {
             loadValue(*inst.operands[1], "$a0", frame);
             appendText("li $v0, 11");
             appendText("syscall");
+            return;
+        }
+
+        // 函数调用入口：传递参数
+        for(int i = 1; i < inst.operands.size(); ++i) {
+            loadValue(*inst.operands[i], "$t0", frame);
+            appendText("sw $t0, " + to_string(4 * (i - 1)) + "($sp)");
+        }
+        appendText("jal " + funcName);
+        appendText("nop"); 
+
+        // 函数调用返回：将返回值 $v0 存储在栈上
+        if (inst.type.kind != Kind::Void) {
+            storeResult(inst, "$v0", frame);
         }
     }
     

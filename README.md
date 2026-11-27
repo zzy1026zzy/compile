@@ -141,7 +141,9 @@ fix：不同作用域的同名 static加上 curFunction->name + ".s" + to_string
 
 ### 后端代码生成
 
-#### codeGen：持有llvm的module对象，负责核心的mips代码生成
+#### 第一部分：基本框架
+
+codeGen：持有llvm的module对象，负责核心的mips代码生成
 
 - `generate()` 遍历 LLVM 模块里的全局对象和函数，返回 `MipsModule`。 
 - `mipsGlobal()` 把一个全局对象翻译成 `.data` 中的一项。
@@ -152,15 +154,61 @@ fix：不同作用域的同名 static加上 curFunction->name + ".s" + to_string
 - `mipsControl()` 处理 `Br/Switch/Ret`。
 - `mipsCall()` 处理 `Call`。在这里把 `get_int`、`put_int`、`put_char` 翻译为 `syscall`，之后补普通函数调用。 
 
-#### frameLayout: 负责mips栈帧8字节对齐的要求
+frameLayout: 负责mips栈帧8字节对齐的要求
 
 - `FrameLayout(function)` 扫描指令对象，用 `nextOffset` 依次分配偏移量
 - `objectOffset(inst)` 查 `alloca` 分配的局部对象在哪里
 - `resultOffset(inst)` 查某条指令算出来的结果存在哪里
 - `frameSize()` 查函数入口总共要申请多少字节 **（按8向上取整）**
 
-#### 初步实现，直接在栈上存取
+#### 第二部分：整数标量、算术与基本 I/O
+常量用 `li`，临时值从结果槽读，局部对象地址由 `$sp + 偏移` 得到，全局对象地址用 `la`。
+
 mipsLoad逻辑：
 la $t1, scale    # 取全局变量 scale 的地址
 lw $t0, 0($t1)   # 从这个地址读出 7
 sw $t0, 8($sp)   # 把 7 保存为 LLVM 临时值 %3
+
+#### 第三部分：函数传参、跳转的实现
+以调用sum（2，3）为例
+
+1. mipsCall()：调用起点，在 main 里把 2、3 的参数存好
+li  $t0, 2
+sw  $t0, 0($sp)      # main 的第一个传参位置
+li  $t0, 3
+sw  $t0, 4($sp)      # main 的第二个传参位置
+jal sum              # 跳到 sum，同时记录回来要接着执行的位置
+nop
+sw  $v0, 8($sp)      # 等 sum 返回后才执行：把 5 存下来
+main 的栈帧已经留好了传参空间，只要 sw 写进 0($sp)，4($sp)即可
+
+2. mipsFunction()：进入 `sum` 函数 ，保存$ra
+sum:
+    addi $sp, $sp, -24   # 给 sum 自己留 24 字节
+    sw   $ra, 20($sp)    # 保存回到 main 的地址
+20($sp)保存 $ra 回跳的位置，保证函数嵌套原来的返回地址也不会丢。
+
+3. loadValue/mipsStore()：`sum` 把 2、3 读取到新的局部变量的栈上
+下面摘了实际汇编中处理 a 和 b 的两小段：
+lw    $t0, 24($sp)    # loadValue：读到 main 传来的 2
+addiu $t1, $sp, 0     # mipsStore：算出局部变量 a 的地址
+sw    $t0, 0($t1)     # mipsStore：把 2 写进 a 的局部槽
+
+lw    $t0, 28($sp)    # loadValue：读到 main 传来的 3
+addiu $t1, $sp, 4     # mipsStore：算出局部变量 b 的地址
+sw    $t0, 0($t1)     # mipsStore：把 3 写进 b 的局部槽
+
+main 写的是 0、4($sp)，为什么 sum 读的是 24、28($sp)？ 
+因为进入 sum 把 $sp 降了 24 字节。用新的 $sp 加回 24，就找到了 main 原来写参数的地方。
+
+后面算 a + b 时，mipsLoad() 会从 a、b 的局部槽读出数，再各存到一个临时结果槽。
+`mipsCompute()` 接着通过 loadValue() 从这两个临时槽读数、做 add，把 5 存到 16($sp)。
+
+4. Ret 分支：带着 5 回到 main
+lw   $v0, 16($sp)     # 用 loadValue 取出 5，放进返回值寄存器
+lw   $ra, 20($sp)     # 取回返回地址
+addi $sp, $sp, 24     # 释放 sum 的栈帧，$sp 回到 main 的位置
+jr   $ra              # 回到 main
+nop
+回到 main 后，就接上第 1 段的 sw $v0, 8($sp)。
+参数从栈上传进去，结果从 $v0 带回来，`$ra` 指明回哪里。
