@@ -27,13 +27,34 @@ namespace backend {
 
     // 模块遍历：全局对象进 .data
     void CodeGenerator::mipsGlobal(const GlobalVariable& global) {
+        // 数组情况，遍历arraySize，输出每个元素的初始化值
+        if (global.type.kind == Kind::IntArray || global.type.kind == Kind::CharArray) {
+            bool isIntArray = (global.type.kind == Kind::IntArray);
+            if (isIntArray) {
+                appendData(".align 2");
+            }
+            string line = global.name + (isIntArray ? ": .word " : ": .byte ");
+            for (int i = 0; i < global.type.arraySize; ++i) {
+                int initValue = 0;
+                if (static_cast<size_t>(i) < global.initValues.size()) {
+                    const auto& constant = static_cast<const ConstantInt&>(*global.initValues[i]);
+                    initValue = constant.value;
+                }
+                if (i > 0) {
+                    line += ", ";
+                }
+                line += to_string(initValue);
+            }
+            appendData(line);
+            return;
+        }
+        // 全局 char 输出 .byte
         if (global.type.kind == Kind::Char) {
-            // 全局 char 输出 .byte
             string line = global.name + ": .byte " + to_string(global.initValue);
             appendData(line);
         } 
+        // 全局 int 输出 .align 2，再输出.word
         else {
-            // 全局 int 输出 .align 2，再输出.word，保证字访问对齐。
             appendData(".align 2");
             string line = global.name + ": .word " + to_string(global.initValue);
             appendData(line);
@@ -119,6 +140,10 @@ namespace backend {
             case Opcode::Trunc:
                 mipsCast(inst, frame);
                 break;
+
+            case Opcode::Gep:
+                mipsGep(inst, frame);
+                break;
         }
     }
 
@@ -147,16 +172,29 @@ namespace backend {
 
     void CodeGenerator::loadAddress(const Value& address, const string& reg,
                                 const FrameLayout& frame) {
-        // 全局地址：来自全局变量，直接la
+        // 1. 全局对象：用 la 从标签拿地址。
         if (address.ref().front() == '@') {
             appendText("la " + reg + ", " + address.name);
             return;
         }
 
-        // 局部地址：来自alloca指令，计算栈偏移
-        const auto& allocaInst = static_cast<const Instruction&>(address);
-        int offset = frame.getObjOffset(allocaInst);
-        appendText("addiu " + reg + ", $sp, " + to_string(offset));
+        // 2. 数组形参：从参数槽取出调用者传来的首地址。
+        const Argument* arg = dynamic_cast<const Argument*>(&address);
+        if (arg != nullptr) {
+            loadValue(address, reg, frame);
+            return;
+        }
+
+        // 3. Alloca：用 $sp 加对象偏移，得到局部对象的地址。
+        const Instruction& inst = static_cast<const Instruction&>(address);
+        if (inst.opcode == Opcode::Alloca) {
+            int offset = frame.getObjOffset(inst);
+            appendText("addiu " + reg + ", $sp, " + to_string(offset));
+            return;
+        }
+
+        // 4. Gep：从临时结果槽取回已经算好的元素地址。
+        loadValue(address, reg, frame);
     }
 
     void CodeGenerator::mipsLoad(const Instruction& inst, const FrameLayout& frame) {
@@ -263,6 +301,21 @@ namespace backend {
             return;
         }
 
+        if (funcName == "get_string") {
+            loadValue(*inst.operands[1], "$a0", frame);
+            loadValue(*inst.operands[2], "$a1", frame);
+            appendText("li $v0, 8");
+            appendText("syscall");
+            return;
+        }
+
+        if (funcName == "put_string") {
+            loadValue(*inst.operands[1], "$a0", frame);
+            appendText("li $v0, 4");
+            appendText("syscall");
+            return;
+        }
+
         // 函数调用入口：传递参数
         for(int i = 1; i < inst.operands.size(); ++i) {
             loadValue(*inst.operands[i], "$t0", frame);
@@ -287,6 +340,22 @@ namespace backend {
         } 
         appendText("andi $t1, $t0, " + to_string(mask));
         storeResult(inst, "$t1", frame);
+    }
+
+    void CodeGenerator::mipsGep(const Instruction& inst, const FrameLayout& frame) {
+        // 定长数组：[基址, 0, 下标]；数组形参：[基址, 下标]。
+        const Value& base = *inst.operands[0];
+        const Value& index = *inst.operands.back();
+
+        loadAddress(base, "$t0", frame);
+        loadValue(index, "$t1", frame);
+
+        // 计算数组元素的字节偏移量
+        if (inst.type.kind == Kind::IntPtr) {
+            appendText("sll $t1, $t1, 2"); // int类型每个元素占4字节
+        }
+        appendText("addu $t2, $t0, $t1");
+        storeResult(inst, "$t2", frame);
     }
     
 }

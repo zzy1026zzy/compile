@@ -29,19 +29,21 @@ namespace backend {
             for (const auto& block : function.basicBlocks) {
                 for (const auto& inst : block->instructions) {
                     switch (inst->opcode) {
-                        case Opcode::Alloca: 
-                            // Char 分配 1 字节
-                            if (inst->type.kind == Kind::Char) {
-                                objOffsets.emplace(inst.get(), nextOffset);
-                                nextOffset += 1;
+                        case Opcode::Alloca: {
+                            Kind kind = inst->type.kind;
+                            bool isByte = (kind == Kind::Char || kind == Kind::CharArray);
+                            bool isArray = (kind == Kind::IntArray || kind == Kind::CharArray);
+                            int elementSize = isByte ? 1 : 4;
+                            int count = isArray ? inst->type.arraySize : 1;
+
+                            // 记下对象起点，数组按元素数预留连续空间。
+                            if (!isByte) {
+                                nextOffset = (nextOffset + 3) / 4 * 4;
                             }
-                            // 其他分配 4 字节，按 4 字节对齐
-                            else {
-                                nextOffset = (nextOffset + 3) / 4 * 4; 
-                                objOffsets.emplace(inst.get(), nextOffset);
-                                nextOffset += 4;
-                            }
+                            objOffsets.emplace(inst.get(), nextOffset);
+                            nextOffset += elementSize * count;
                             break;
+                        }
                         
                         // 没有返回值，不需要分配栈空间
                         case Opcode::Store:

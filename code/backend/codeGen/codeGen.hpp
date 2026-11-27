@@ -46,6 +46,7 @@ namespace backend {
         void mipsCompute(const Instruction& inst, const FrameLayout& frame);
         void mipsCall(const Instruction& inst, const FrameLayout& frame);
         void mipsCast(const Instruction& inst, const FrameLayout& frame);
+        void mipsGep(const Instruction& inst, const FrameLayout& frame);
 
     };
 

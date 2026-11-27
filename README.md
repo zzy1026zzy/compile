@@ -189,7 +189,6 @@ sum:
 20($sp)保存 $ra 回跳的位置，保证函数嵌套原来的返回地址也不会丢。
 
 3. loadValue/mipsStore()：`sum` 把 2、3 读取到新的局部变量的栈上
-例子：读取参数 a：
 lw    $t0, 24($sp)    # loadValue：读到 main 传来的 2
 addiu $t1, $sp, 0     # mipsStore：算出局部变量 a 的地址
 sw    $t0, 0($t1)     # mipsStore：把 2 写进 a 的局部槽
@@ -224,3 +223,46 @@ nop
 
 4. 读字符：`get_char`
 功能： MARS 的 syscall 12 读取字符
+
+#### 第五部分：
+
+### 1. 局部数组：留出整段空间，Gep 算元素地址
+
+**功能：** `int a[3]` 在栈上占连续的 12 字节，`a[1]` 的地址是 `a` 的起始地址加 4
+`Gep` 计算这地址；后面的 `Store` 才把 `7` 写进去。
+
+**函数实现：**
+- [`FrameLayout` 的 `Alloca` 分支](/frameLayout.hpp:32)：
+`IntArray` 先对齐到 4 字节，再分配 `4 * arraySize`；`CharArray` 分配 `arraySize` 字节。
+记一个 `objOffsets`，也就是整个数组的起点。
+`Gep` 的结果是一个地址，现有 `default` 已经会给它分配 4 字节结果槽。
+- [`loadAddress()`](/codeGen.cpp:148)：保留全局地址的 `la`。
+对局部指令，只有 `Alloca` 才用 `getObjOffset()` 加 `$sp`；
+如果是 `Gep`，调用 `loadValue(address, reg, frame)`，用 `lw` 从结果槽取出地址。
+- 在 [`mipsInstruction()`](/codeGen.cpp:68) 加 `case Opcode::Gep`，转给新函数 `mipsGep()`。
+
+现有的 [`makeGep()`]对定长数组生成 `[base, 0, index]`，对数组形参生成 `[base, index]`，
+所以用 `.back()` 就能拿到真正的下标。
+
+
+### 2. 全局数组：只换存放位置和取基址的方式
+
+**功能 → MIPS：** `int a[3] = {2};` 放在 `.data`，访问时用 `la $t0, a` 取基址。
+
+**函数实现：** 在 [`mipsGlobal()`](/codeGen.cpp:29) 的标量分支前处理数组。
+从 `global.initValues` 取 `ConstantInt` 的值，缺项按 `0`；
+`IntArray` 用 `.align 2` 和 `.word`，`CharArray` 用 `.byte`。
+中端已经把数组初值展开了，字符数组里的终止零也照原样输出。
+
+**验收：** 把前一个例子的 `a` 移到全局，最后打印 `a[0]、a[1]、a[2]`，预期 `2 7 0`。
+
+### 3. 数组传参：继续用第三阶段的栈槽，传一个地址
+
+**功能：** 在 `main` 调用 `set(a)`。调用者把 `&a[0]` 放进第一个参数槽；`set` 取出这个地址，就是 `main` 原来的那个数组。
+**MIPS → 函数实现：** 调用端仍是 `sw $t0, 0($sp)`、`jal set`。进 `set` 后，假设它的栈帧是 16 字节，就用 `lw $t0, 16($sp)` 取回这个地址。在 `loadAddress()` 里加一个 `Argument` 分支，并放在把对象转成 `Instruction` 之前
+
+这里复用第三阶段的 `loadValue()`：它还是从 `frame.frameSize() + 4 * arg->index` 读取形参。
+
+### 4. 字符串：把字符数组的首地址交给 MARS
+
+**功能 → MIPS：** `char s[4] = "ab";` 的四个字节是 `97, 98, 0, 0`。打印时，MARS 从 `$a0` 指向的位置读到第一个 `0` 为止；输入时，`$a0` 是缓冲区地址，`$a1` 是容量。
