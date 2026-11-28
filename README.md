@@ -1,6 +1,6 @@
-# 编译器使用说明
+# SYSY编译器使用说明
 
-## 1、运行指令
+### 运行指令
 
 解压后，输入放在 `./testfile.txt`
 
@@ -11,39 +11,53 @@ cmake --build build
 & '.\build\Compiler.exe'
 ```
 
-本地请使用上述 **MSVC x64 (Ninja)** 终端，它会自动加载 MSVC 环境，无需手动使用 `--preset`；F5 / Ctrl+F5 的用法保持不变。
+### 编译器输出
 
 `main.cpp` 后半部分用注释标出了本阶段的输出：
 
 - 词法分析输出：`lexer.txt`
 - 语法分析输出：`parser.txt`
 - 语义分析输出：`symbol.txt`
+- llvm输出：`llvm_ir.txt`
 - 错误输出：发现已处理错误时写入 `error.txt`。
 
-### 中间代码生成
+### 中间代码思路
+
+
+#### irBuilder的职责
+
+**整体思路：复用整张 SymbolTable，并在 IRBuilder 遍历 AST 时重放语义分析创建的作用域。**
+
+**`IRBuilder` 负责将语义分析通过的 AST 转换为 LLVM IR：**
+
+- 它持有一个 `Module`，其中保存程序的全局变量和函数；函数内部再由 `BasicBlock` 保存指令序列。
+- 生成过程中，`IRBuilder` 同时维护当前作用域、当前函数和当前基本块，并复用 `SemAnalyser` 已经建立的 `SymbolList`。
+- 遍历 AST 时，它按照相同的作用域结构进入和退出符号表，通过符号查找变量、常量、函数及其类型信息；
+- 创建对应的 `GlobalVariable`、参数或指令后，再将**生成的 IR `Value` （万物皆值）绑定回symbol**，供后续引用使用。
+
+**`IR`生成逻辑以 `emit` 系列函数为核心：**
+
+- `emitFunc` 生成函数和入口块，`emitBlock` 递归处理语句块，`emitDecl` 和 `emitDef` 生成变量、常量及数组，`emitStmt` 生成赋值、返回、分支和循环，`emitExp` 递归计算表达式并构造 LLVM 指令。
+- 各层函数按照 AST 的父子关系自顶向下递归，最终将指令加入当前基本块，并由 `Module::toString()` 统一输出完整 LLVM IR。
 
 #### llvm文件的职责
 
-四个文件的职责大致是：
+\llvm文件夹中，四个文件的职责大致是：
 文件	保存的信息
-type.hpp	IR 中的类型，例如 void、`i1`、`i8`、`i32`、指针、数组、函数类型
-value.hpp	所有可以作为操作数或结果的“值”，例如常量、函数参数、全局变量、基本块、指令结果
-instruction.hpp	各类指令，例如 add、`load`、`store`、`ret`、`br`、`call`
-module.hpp	整个程序的容器，保存全局变量和函数，并提供遍历或打印接口
+type.hpp	**IR 中的类型**，例如 void、`i1`、`i8`、`i32`、指针、数组、函数类型
+value.hpp	**所有可以作为操作数或结果的“值”**，例如常量、函数参数、全局变量、基本块、指令结果
+instruction.hpp	**各类指令**，例如 add、`load`、`store`、`ret`、`br`、`call`
+module.hpp	**整个程序的容器**，保存全局变量和函数，并提供遍历或打印接口
 
-几个通用函数：ref用于引用相关value的寄存器，toString是完整打印出整句赋值语句
+几个通用函数：
 
+- `ref()` 返回一个 Value 在 LLVM IR 中的操作数表示：
+  常量直接输出数值，全局变量使用 `@name`，局部指令结果使用 `%name`，基本块标签使用 `%label`
+- toString是完整打印出整句赋值语句
 
-#### 符号表的关系
+### 中间代码实现
 
-参考项目不是用 AST 节点 → Symbol 映射，而是复用整张 SymbolTable，并在 IRBuilder 遍历 AST 时重放语义分析创建的作用域。
-1. SymbolBuilder 建符号表。 它遍历 AST，创建函数、变量、参数的 Symbol，并把它们放入当前作用域。遇到退出作用域时，符号表会保留该作用域，供后续重放；`main` 则通过 insert_main() 加入符号表。
-2. IrBuilder 再遍历 AST，按当前作用域查符号。 例如生成普通函数时，它从函数定义的 AST 里读出名字，用 symbol_table.get(name) 取 FuncSymbol，再从符号读取返回类型和参数。进入函数体或嵌套块时调用 replay_enter_scope()，离开时调用 replay_exit_scope()，让同名变量能按正确作用域查到。
-3. 生成的 IR 值绑回符号。 创建函数、变量或参数的 IR 对象后，参考项目调用 symbol->set_ir_value(...)；之后遇到变量引用或函数调用，再从符号取回对应的 IR 值。
-
-### 指导书对照
-
-按 [LLVM-2026.md](doc/instruction/LLVM-2026.md) 阅读。
+按课程组提供的2026版llvm教程
 
 #### 第二章：主函数与常量表达式（完成）
 
@@ -62,7 +76,7 @@ module.hpp	整个程序的容器，保存全局变量和函数，并提供遍历
 
 #### **第八章、第十一章（标量）：字符常量与显式强转。**（完成）
 
-- 要求实现：已有 `i8`、`ConstantChar`、`udiv/urem` 和 `zext` 输出。`NUMBER` 仍统一用 `stoi()`，显式强转和 char 的编译期求值未接通。
+- 要求实现：已有 `i8`、`ConstantChar`、`udiv/urem` 和 `zext` 输出。
 - 现有实现：
   - 解码字符和转义，生成 `i8` 常量
   - `(char)i` 用 `trunc i32 ... to i8`，`(int)c` 用 `zext i8 ... to i32`
@@ -72,64 +86,76 @@ module.hpp	整个程序的容器，保存全局变量和函数，并提供遍历
 #### **第四章：函数的定义及调用。**（完成）
 
 - 要求：先用 `FuncSymbol` 的形参信息生成签名，进入函数 scope 后绑定标量形参；生成用户函数的 `call`，有返回值的调用返回 Value，`void` 调用不产生结果。无显式 `return` 的 `void` 函数在可达的函数末尾补 `ret void`。
-- 然后接运行时声明和基本 I/O：先 `get_int/put_int`，再接 `printf`，先求值所有实参，再拆成 `put_*` 调用；字符串输出的函数名以项目 `libsysy.h` 中的 `put_string` 为准。数组参数与 `%s` 留到数组阶段。
+- 然后接运行时声明和基本 I/O：先 `get_int/put_int`，再接 `printf`，先求值所有实参，再拆成 `put_*` 调用
 - 验收：`int inc(int x){ return x+1; } int main(){ int n=get_int(); put_int(inc(n)); return 0; }`。输入 `4`，输出 `5`。
 
-### 一次小重构
-- 目前的emitDef我感觉如果完全承担exp/数组/conststring从node到llvm节点到llvm ir指令生成的，非常复杂，可以把这三个分开
+#### 一次小重构
+- 目前的emitDef完全承担exp/数组/conststring从node到llvm节点到llvm ir指令生成的，非常复杂，可以把这三个分开
 - 更好地构造llvm指令的方式，现在每一个指令都直接在emit里面写我觉得很不清晰，每个instruction可以在构造的地方用注释写出来文法，提供比较统一的makexxx"构造方式
 
 #### 第七章、第十一章（数组）：一维数组和字符串初值。（完成）
 
-- 要求：先支持 `[N x i32]`、`[N x i8]`、全局和局部数组初始化；把 `a[i]` 的地址计算放进 `emitLValAddress()`，生成 GEP 后仍用 `load/store`。接着接通数组传参，再支持 `char[]` / `const char[]` 的字符串字节初始化（短则补零，长则截断）。
+- 要求：支持一维 int[] 和 char[] 的定义、初始化、下标访问及数组传参；再支持 char[] / const char[] 的字符串初始化，以及 printf 的 `%s` 输出。
 
-- 数组定义
+- 数组定义：
+  
+  - `emitArrayDef()` 读取数组长度和初始化节点。全局 / static 数组通过`makeGlobal()` 保存为 `GlobalVariable`；
+  
+  - 普通局部数组通过`emitLocalAlloca()` 在函数入口分配空间,每个元素使用`makeGep()` 计算地址，再用 `makeStore()` 写入初值。
+  
+  - 字符串初值则先解码字节，再按数组长度补零或截断。
+  
+- 数组使用：
 
-- 数组调用
+  - `emitLValAddress()` 统一计算左值地址。访问 `a[i]` 时，根据数组基址和下标生成 GEP；
 
-- 数组传参：关键是区分取地址和使用数组的不同gep指令
-; main：从整个数组取首元素地址，再把地址传给 set
-%first = getelementptr [3 x i32], [3 x i32]* %a, i32 0, i32 0
-call void @set(i32* %first)
+  - `emitExp()` 对元素地址生成 `load`，赋值语句则生成`store`。
 
-; set：收到的 %0 已经是首元素地址，只偏移一次
-%elem = getelementptr i32, i32* %0, i32 1
+  - 裸数组名不读取元素，而是转换为首元素地址，用于数组传参或 `%s`输出。
 
+- 数组传参：关键是区分“数组本体”和“数组首元素地址”对应的 GEP。
 
-- 数组验收：定义 `void set(int a[]){ a[1]=7; }`，在 `main` 中执行 `int a[3]={2}; set(a); printf("%d %d\n", a[1], a[2]);`，输出 `7 0`。
-- 字符串验收：在 `main` 中执行 `char a[4]="ab"; char b[ 2]="abc"; printf("%s %d %c\n", a, (int)a[3], b[1]);`，输出 `ab 0 b`。`b` 没有结尾空字节，按元素验收，不用 `%s` 读取它。
+  调用者中的定长数组需要两级索引：
+
+  ```llvm
+  ; main：取数组首元素地址，再传给 set
+  %first = getelementptr [3 x i32], [3 x i32]* %a, i32 0, i32 0
+  call void @set(i32* %first)
+
 
 #### 第五、六章：条件、短路和循环。（完成）
 
-- 要求：先用 `icmp` 和 `br` 做 `if/else`，再令 `&&`、`||` 根据左边结果决定是否进入右边的块。随后给 `while` 建条件块、循环体和出口；`continue` 回条件块，`break` 去出口。每个基本块要以终结指令收尾。
+- if要求：先用 `icmp` 和 `br` 做 `if/else`，再令 `&&`、`||` 根据左边结果决定是否进入右边的块。
+- while要求： 建条件块、循环体和出口；`continue` 回条件块，`break` 去出口。
 - 第五章验收：定义 `int hit(){ put_int(9); return 1; }`，在 `main` 中执行 `if (1 || hit()) put_int(1);`，只输出 `1`，不会输出 `9`。
 - 第六章验收：在 `main` 中执行 `int i=0; while(i<5){ i=i+1; if(i==2) continue; if(i==4) break; put_int(i); }`，输出 `13`。
 
-##### if语句的实现： 
 **条件值cond的计算**
-- 使用emitcond把cond的计算单独取出
-- 在emitAndExp和emitOrExp添加了特有的短路逻辑
-- 返回一个值来给makeCondBr直接判断需要跳转到哪里
+
+- emitcond：把cond的计算作为结果，单独取出
+- emitAndExp emitOrExp：添加了短路逻辑，把下一个cond表达式和内层作为两个跳转block
+- makeCondBr：直接判断需要跳转到哪里
 
 **具体跳转命令的实现**
+
 - 添加了icmp的cond参数，支持不同类型比较
-- 添加了br命令的两种生成方式，支持有条件和无条件跳转
+- 添加了br命令的两种生成方式，支持有条件makeCondBr和无条件跳转makeBr
 
 #### 第九章：switch语句（完成） 
 
-- 第九章：接通 `case/default`、没有 `break` 时的贯穿，以及 `switch` 与循环嵌套时的跳转目标。验收：`switch(1){case 1: put_int(1); case 2: put_int(2); break; default: put_int(9);}`，输出 `12`。
+- 第九章：接通 `case/default`、没有 `break` 时的贯穿
+- `switch` 与循环嵌套时的跳转目标。验收：`switch(1){case 1: put_int(1); case 2: put_int(2); break; default: put_int(9);}`，输出 `12`。
 
-实现思路：
-switch语句需要两遍来实现：
-- 第一遍：swtich筛选的变量，各个case语句块的构建，完成llvm的switch结构哦
-- 第二遍：case语句的构建，每个case语句末尾的跳转（是break跳转到末尾，还是br自动贯穿到下一个块）
+**实现思路：**
+
+- 第一遍：确定swtich筛选的变量，各个case条件和语句块构建，完成llvm的switch指令
+- 第二遍：case内部语句的构建，每个case语句末尾的跳转（是break跳转到末尾，还是br自动贯穿到下一个块）
 
 
 #### 第十章：静态局部变量（完成）
 - 第十章：静态局部变量绑定到唯一命名的全局存储；初值只设一次，再次调用保留状态。验收：定义 `int next(){ static int n; n=n+1; return n; }`，在 `main` 中依次执行 `put_int(next()); put_int(next());`，输出 `12`。
 
-实现思路：新增makeGlobal(globalName, globalType, initValues, isStatic, isConst)函数
-在全局变量分支同时处理静态变量
+实现思路：新增makeGlobal(globalName, globalType, initValues, isStatic, isConst)函数，在全局变量分支同时处理静态变量
 
 #### 几处修复
 1、针对中间代码测试库C，第14个测试点ObjectCodeCompilationError的问题
@@ -137,7 +163,11 @@ switch语句需要两遍来实现：
 fix：创建emitLocalAlloca函数，将alloca指令插入到当前函数的入口块中，在函数开始时，只分配一次空间
 
 2、针对同一函数里，不同作用域的同名 static 会生成重复的 LLVM 全局定义
-fix：不同作用域的同名 static加上 curFunction->name + ".s" + to_string(scopeId)，进行唯一作用域区分
+fix：不同作用域的同名 static 需要使用函数名、作用域编号和变量名共同构造唯一的 LLVM 全局名。
+
+
+
+
 
 ### 后端代码生成
 
@@ -191,7 +221,7 @@ sum:
 3. loadValue/mipsStore()：`sum` 把 2、3 读取到新的局部变量的栈上
 lw    $t0, 24($sp)    # loadValue：读到 main 传来的 2
 addiu $t1, $sp, 0     # mipsStore：算出局部变量 a 的地址
-sw    $t0, 0($t1)     # mipsStore：把 2 写进 a 的局部槽
+sw    $t0, 0($​t1)     # mipsStore：把 2 写进 a 的局部槽
 
 main 写的是 0、4($sp)，为什么 sum 读的是 24、28($sp)？ 
 因为进入 sum 把 $sp 降了 24 字节。用新的 $sp 加回 24，就找到了 main 原来写参数的地方。
