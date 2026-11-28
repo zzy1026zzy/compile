@@ -81,13 +81,15 @@ namespace backend {
         
         // 遍历函数的基本块和指令
         for (const auto& block : function.basicBlocks) {
+            appendText(blockLabel(function.name, *block) + ":");
             for (const auto& inst : block->instructions) {
-                mipsInstruction(*inst, frame, isMain);
+                mipsInstruction(*inst, function.name, frame, isMain);
             }
         }
     }
 
-    void CodeGenerator::mipsInstruction(const Instruction& inst, const FrameLayout& frame, bool isMain) {
+    void CodeGenerator::mipsInstruction(const Instruction& inst, const string& functionName,
+        const FrameLayout& frame, bool isMain) {
         switch (inst.opcode) {
             case Opcode::Alloca:
                 break;
@@ -130,6 +132,8 @@ namespace backend {
             case Opcode::Srem:
             case Opcode::Udiv:
             case Opcode::Urem:
+            case Opcode::And:
+            case Opcode::Or:
                 mipsCompute(inst, frame);
                 break;
 
@@ -144,6 +148,15 @@ namespace backend {
 
             case Opcode::Gep:
                 mipsGep(inst, frame);
+                break;
+            case Opcode::Icmp:
+                mipsIcmp(inst, frame);
+                break;
+            case Opcode::Br:
+                mipsBr(inst, frame, functionName);
+                break;
+            case Opcode::Switch:
+                mipsSwitch(inst, frame, functionName);
                 break;
         }
     }
@@ -259,6 +272,12 @@ namespace backend {
                 appendText("divu $t0, $t1");
                 appendText("mfhi $t2");
                 break;
+            case Opcode::And:
+                appendText("and $t2, $t0, $t1");
+                break;
+            case Opcode::Or:
+                appendText("or $t2, $t0, $t1");
+                break;
         }
 
         // 计算结果是char类型，截断为8位
@@ -358,5 +377,80 @@ namespace backend {
         appendText("addu $t2, $t0, $t1");
         storeResult(inst, "$t2", frame);
     }
-    
+
+    void CodeGenerator::mipsIcmp(const Instruction& inst, const FrameLayout& frame) {
+        // icmp: [操作数1, 操作数2]。
+        loadValue(*inst.operands[0], "$t0", frame);
+        loadValue(*inst.operands[1], "$t1", frame);
+
+        string cond = inst.cond;
+        string setInstr;
+        if (cond == "eq") {
+            setInstr = "seq";
+        } else if (cond == "ne") {
+            setInstr = "sne";
+        } else if (cond == "slt") {
+            setInstr = "slt";
+        } else if (cond == "sle") {
+            setInstr = "sle";
+        } else if (cond == "sgt") {
+            setInstr = "sgt";
+        } else if (cond == "sge") {
+            setInstr = "sge";
+        } else if (cond == "ult") {
+            setInstr = "sltu";
+        } else if (cond == "ule") {
+            setInstr = "sleu";
+        } else if (cond == "ugt") {
+            setInstr = "sgtu";
+        } else if (cond == "uge") {
+            setInstr = "sgeu";
+        }
+
+        appendText(setInstr + " $t2, $t0, $t1");
+        storeResult(inst, "$t2", frame);
+    }
+
+    void CodeGenerator::mipsBr(const Instruction& inst, const FrameLayout& frame, const string& functionName) {
+        //只有一个操作数时，它是目标块
+        if (inst.operands.size() == 1) {
+            const Value& target = *inst.operands[0];
+            appendText("j " + blockLabel(functionName, target));
+            appendText("nop");
+        }
+        // 三个操作数时是 [条件, 真目标, 假目标]
+        else if (inst.operands.size() == 3) {
+            const Value& cond = *inst.operands[0];
+            const Value& trueTarget = *inst.operands[1];
+            const Value& falseTarget = *inst.operands[2];
+
+            loadValue(cond, "$t0", frame);
+            appendText("bne $t0, $zero, " + blockLabel(functionName, trueTarget));
+            appendText("nop");
+            appendText("j " + blockLabel(functionName, falseTarget));
+            appendText("nop");
+        }
+    }
+
+    void CodeGenerator::mipsSwitch(const Instruction& inst, const FrameLayout& frame, const string& functionName) {
+        // switch: [条件, 默认目标, case1值, case1目标, case2值, case2目标, ...]
+        const Value& cond = *inst.operands[0];
+        const Value& defaultTarget = *inst.operands[1];
+
+        loadValue(cond, "$t0", frame);
+
+        // 遍历case值和目标
+        for (int i = 2; i < inst.operands.size(); i += 2) {
+            const Value& caseValue = *inst.operands[i];
+            const Value& caseTarget = *inst.operands[i + 1];
+
+            loadValue(caseValue, "$t1", frame);
+            appendText("beq $t0, $t1, " + blockLabel(functionName, caseTarget));
+            appendText("nop");
+        }
+
+        // 如果没有匹配的case，跳转到默认目标
+        appendText("j " + blockLabel(functionName, defaultTarget));
+        appendText("nop");
+    }
 }
