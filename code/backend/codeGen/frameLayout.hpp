@@ -31,13 +31,12 @@ namespace backend {
                     switch (inst->opcode) {
                         case Opcode::Alloca: {
                             Kind kind = inst->type.kind;
-                            bool isByte = (kind == Kind::Char || kind == Kind::CharArray);
+                            bool isChar = (kind == Kind::Char || kind == Kind::CharArray);
                             bool isArray = (kind == Kind::IntArray || kind == Kind::CharArray);
-                            int elementSize = isByte ? 1 : 4;
+                            int elementSize = isChar ? 1 : 4;
                             int count = isArray ? inst->type.arraySize : 1;
 
-                            // 记下对象起点，数组按元素数预留连续空间。
-                            if (!isByte) {
+                            if (!isChar) {
                                 nextOffset = (nextOffset + 3) / 4 * 4;
                             }
                             objOffsets.emplace(inst.get(), nextOffset);

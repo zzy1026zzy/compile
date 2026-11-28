@@ -34,9 +34,10 @@ namespace backend {
                 appendData(".align 2");
             }
             string line = global.name + (isIntArray ? ": .word " : ": .byte ");
+
             for (int i = 0; i < global.type.arraySize; ++i) {
                 int initValue = 0;
-                if (static_cast<size_t>(i) < global.initValues.size()) {
+                if (i < global.initValues.size()) {
                     const auto& constant = static_cast<const ConstantInt&>(*global.initValues[i]);
                     initValue = constant.value;
                 }
