@@ -23,6 +23,19 @@ cmake --build build
 
 ### 中间代码思路
 
+#### LLVM运行
+```
+llvm-link llvm_ir.txt libsysy.ll -S -o linked.ll
+lli linked.ll
+```
+也可以把链接后的 IR 交给 Clang：
+```
+clang++ linked.ll -o program.exe
+```
+其中：
+- `llvm_ir.txt` 是用户程序生成的 IR；
+- `libsysy.ll` 提供 `get_int`、`put_int`、`put_char`、`put_string` 等运行时函数；
+- `Module::toString()` 负责把全局变量、函数声明和函数指令序列输出成完整文本。
 
 #### irBuilder的职责
 

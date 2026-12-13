@@ -48,6 +48,7 @@ namespace midend {
         cur_scope_num = 1; 
         curScope = allScope[0];
         visibleSymbols.clear();
+        scalarConstValues.clear();
 
         for(const auto& childPtr : root.getChildren()) {
             if(childPtr->getType() == NodeType::DECL) {
@@ -133,6 +134,10 @@ namespace midend {
                     if (op == TokenType::PLUS) {
                         return result;
                     } 
+                    // fix: 常量表达式中的 ! 与运行时一致，返回 int 类型的 0 或 1。
+                    else if (op == TokenType::NOT) {
+                        return {result.value == 0, Kind::Integer};
+                    }
                     else if (op == TokenType::MINU) {
                         result.value = -result.value;
                         if (result.kind == Kind::Char) {
@@ -190,6 +195,19 @@ namespace midend {
                 }
                 
                 return ConstExpResult{result, resultType};
+            }
+
+            // fix: 数组长度和初值中的常量名需要读取编译期的值，不能生成 load。
+            case NodeType::LVAL: {
+                if (node.getChildren().size() == 1) {
+                    const auto name = node.getChild(0).node2token().getWord();
+                    auto symbol = findVisibleSymbol(name);
+                    auto value = scalarConstValues.find(symbol.get());
+                    if (value != scalarConstValues.end()) {
+                        return value->second;
+                    }
+                }
+                break;
             }
 
             case NodeType::NUMBER: {
@@ -410,6 +428,13 @@ namespace midend {
             }
         }
 
+        // fix: 常量初值只求一次，同时保留给后续的 ConstExp 使用。
+        int constValue = 0;
+        if (isConst && initExp != nullptr) {
+            constValue = evalConstExp(*initExp).value;
+            scalarConstValues.emplace(symbol.get(), ConstExpResult{constValue, varKind});
+        }
+
         // 全局变量和 static 局部变量
         if(curScope->getScopeNum() == 1 || isStatic) {
             // fix: 不同作用域的同名 static
@@ -418,7 +443,10 @@ namespace midend {
                 auto scopeId = curScope->getScopeNum();
                 globalName = curFunction->name + ".s" + to_string(scopeId) + "." + name;
             }
-            auto globalValue = initExp ? evalConstExp(*initExp).value : 0;
+            auto globalValue = constValue;
+            if (!isConst && initExp != nullptr) {
+                globalValue = evalConstExp(*initExp).value;
+            }
 
             auto globalVar = makeGlobal(globalName, Type{varKind}, globalValue, isStatic, isConst);
 
@@ -437,7 +465,7 @@ namespace midend {
                 if (isConst) {
                     auto initial = make_shared<ConstantInt>();
                     initial->type = allocaInst->type;
-                    initial->value = evalConstExp(*initExp).value;
+                    initial->value = constValue;
                     initVal = initial;
                 } 
                 else {

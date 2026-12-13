@@ -247,11 +247,12 @@ namespace backend {
 
         string op;
         switch (inst.opcode) {
+            // fix: LLVM 的普通 add/sub 保留低 32 位，避免 MIPS 有符号溢出异常。
             case Opcode::Add: 
-                appendText("add $t2, $t0, $t1");
+                appendText("addu $t2, $t0, $t1");
                 break;
             case Opcode::Sub:
-                appendText("sub $t2, $t0, $t1");
+                appendText("subu $t2, $t0, $t1");
                 break;
             case Opcode::Mul:
                 appendText("mul $t2, $t0, $t1");

@@ -2,6 +2,7 @@
 
 #include <vector>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
 
 #include "llvm/module.hpp"
@@ -89,6 +90,8 @@ private:
     
     // 记录当前可见的符号
     unordered_set<const Symbol*> visibleSymbols;
+    // fix: 按符号保存标量常量的初值，同名常量在不同作用域互不影响。
+    unordered_map<const Symbol*, ConstExpResult> scalarConstValues;
     shared_ptr<Symbol> findVisibleSymbol(const string& name);
 
     // 栈记录当前语句里的 break / continue 应该跳到哪里。
