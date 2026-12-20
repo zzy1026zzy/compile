@@ -1,5 +1,5 @@
 #include <string>
-#include <cstddef>
+#include <algorithm>
 #include <unordered_map>
 #include <ctype.h>
 #include <iostream>
@@ -201,34 +201,38 @@ namespace frontend {
 
     // 可能存在词法错误！
     Token Lexer::read_op_or_delim() {
-        string word;
-        char c = peek_char(0);
-        word += c; 
-        if ((c == '<' || c == '!' || c == '>' || c == '=') && peek_char(1) == '=') {
-            adv_char();
-            word += peek_char(0);
-        }
-        if ((c == '&' && peek_char(1) == '&') || (c == '|' && peek_char(1) == '|')) {
-            adv_char();
-            word += peek_char(0);
-        }
-        adv_char();
+        // 根据运算符表获取最长运算符的长度。
+        static const size_t maxOpLength = [] {
+            size_t length = 0;
+            for (const auto& entry : opWords) {
+                length = max(length, entry.first.size());
+            }
+            return length;
+        }();
 
-        auto it = opWords.find(word);
-        if (it == opWords.end()) {
-            if (word == "&") {
-                Token errToken(TokenType::AND, word, lineNum);
-                Errors.addError(lineNum, 'a'); // a类错误：⾮法符号
-                return errToken;
+        // 从最长的候选运算符开始匹配。
+        size_t remaining = source.size() - curPos;
+        for (size_t length = min(maxOpLength, remaining); length > 0; --length) {
+            string word = source.substr(curPos, length);
+            auto it = opWords.find(word);
+            if (it != opWords.end()) {
+                curPos += static_cast<int>(length);
+                return Token(it->second, word, lineNum);
             }
-            if (word == "|") {
-                Token errToken(TokenType::OR, word, lineNum);
-                Errors.addError(lineNum, 'a'); // a类错误：⾮法符号
-                return errToken;
-            }
-            return Token(TokenType::EOFTK, word, lineNum);
         }
-        return Token(it->second, word, lineNum);
+
+        // 未匹配到运算符时，消耗当前字符并保留原有错误恢复逻辑。
+        string word(1, peek_char(0));
+        adv_char();
+        if (word == "&") {
+            Errors.addError(lineNum, 'a');  // a类错误：⾮法符号
+            return Token(TokenType::AND, word, lineNum);
+        }
+        if (word == "|") {
+            Errors.addError(lineNum, 'a');  // a类错误：⾮法符号
+            return Token(TokenType::OR, word, lineNum);
+        }
+        return Token(TokenType::EOFTK, word, lineNum);
     }
     
 }

@@ -1,9 +1,7 @@
 #pragma once
 
-#include <cstddef>
 #include <memory>
 #include <ostream>
-#include <string>
 #include <vector>
 
 #include "token.hpp"
@@ -11,50 +9,55 @@
 using namespace std;
 
 namespace frontend {
+    #define NODE_TYPES \
+        /* 函数 */ \
+        X(COMP_UNIT, CompUnit)                     \
+        X(MAIN_FUNC_DEF, MainFuncDef)              \
+        X(FUNC_DEF, FuncDef)                       \
+        X(FUNC_F_PARAMS, FuncFParams)              \
+        X(FUNC_F_PARAM, FuncFParam)                \
+        X(FUNC_R_PARAMS, FuncRParams)              \
+        \
+        /* 声明 */ \
+        X(DECL, Decl)                              \
+        X(CONST_DECL, ConstDecl)                   \
+        X(CONST_DEF, ConstDef)                     \
+        X(CONST_INIT_VAL, ConstInitVal)            \
+        X(VAR_DECL, VarDecl)                       \
+        X(VAR_DEF, VarDef)                         \
+        X(INIT_VAL, InitVal)                       \
+        \
+        /* 语句和类型 */ \
+        X(BLOCK, Block)                            \
+        X(BLOCK_ITEM, BlockItem)                   \
+        X(BTYPE, BType)                            \
+        X(FUNC_TYPE, FuncType)                     \
+        \
+        /* 表达式 */ \
+        X(STMT, Stmt)                              \
+        X(CASE_STMT, CaseStmt)                     \
+        X(EXP, Exp)                                \
+        X(COND, Cond)                              \
+        X(LVAL, LVal)                              \
+        X(PRIMARY_EXP, PrimaryExp)                 \
+        X(NUMBER, Number)                          \
+        X(UNARY_EXP, UnaryExp)                     \
+        X(UNARY_OP, UnaryOp)                       \
+        X(MUL_EXP, MulExp)                         \
+        X(ADD_EXP, AddExp)                         \
+        X(REL_EXP, RelExp)                         \
+        X(EQ_EXP, EqExp)                           \
+        X(LAND_EXP, LAndExp)                       \
+        X(LOR_EXP, LOrExp)                         \
+        X(CONST_EXP, ConstExp)                     \
+        \
+        /* 叶节点保存token信息 */ \
+        X(TOKEN_NODE, TokenNode)
+
     enum class NodeType {
-        // 函数
-        COMP_UNIT,
-        MAIN_FUNC_DEF,
-        FUNC_DEF,
-        FUNC_F_PARAMS,
-        FUNC_F_PARAM,
-        FUNC_R_PARAMS,
-
-        // 声明
-        DECL,
-        CONST_DECL,
-        CONST_DEF,
-        CONST_INIT_VAL,
-        VAR_DECL,
-        VAR_DEF,
-        INIT_VAL,
-
-        // 语句和类型
-        BLOCK,
-        BLOCK_ITEM,
-        BTYPE,
-        FUNC_TYPE,
-
-        // 表达式
-        STMT,
-        CASE_STMT,
-        EXP,
-        COND,
-        LVAL,
-        PRIMARY_EXP,
-        NUMBER,
-        UNARY_EXP,
-        UNARY_OP,
-        MUL_EXP,
-        ADD_EXP,
-        REL_EXP,
-        EQ_EXP,
-        LAND_EXP,
-        LOR_EXP,
-        CONST_EXP,
-
-        // 叶节点保存token信息
-        TOKEN_NODE
+    #define X(type, name) type,
+        NODE_TYPES
+    #undef X
     };
 
     class Node;
@@ -64,6 +67,7 @@ namespace frontend {
     class Node {
     public:
         Node(NodeType type);
+        virtual ~Node() = default;
         NodeType getType() const;
         
         // 子节点相关
@@ -79,171 +83,6 @@ namespace frontend {
         NodeType type;
         vector<Nodeptr> children;
 
-    };
-
-    class CompUnit : public Node {
-    public:
-        CompUnit();
-    };
-
-    class MainFuncDef : public Node {
-    public:
-        MainFuncDef();
-    };
-
-    class FuncDef : public Node {
-    public:
-        FuncDef();
-    };
-
-    class FuncFParams : public Node {
-    public:
-        FuncFParams();
-    };
-
-    class FuncFParam : public Node {
-    public:
-        FuncFParam();
-    };
-
-    class FuncRParams : public Node {
-    public:
-        FuncRParams();
-    };
-
-    class Decl : public Node {
-    public:
-        Decl();
-    };
-
-    class ConstDecl : public Node {
-    public:
-        ConstDecl();
-    };
-
-    class ConstDef : public Node {
-    public:
-        ConstDef();
-    };
-
-    class ConstInitVal : public Node {
-    public:
-        ConstInitVal();
-    };
-
-    class VarDecl : public Node {
-    public:
-        VarDecl();
-    };
-
-    class VarDef : public Node {
-    public:
-        VarDef();
-    };
-
-    class InitVal : public Node {
-    public:
-        InitVal();
-    };
-
-    class Block : public Node {
-    public:
-        Block();
-    };
-
-    class BlockItem : public Node {
-    public:
-        BlockItem();
-    };
-
-    class BType : public Node {
-    public:
-        BType();
-    };
-
-    class FuncType : public Node {
-    public:
-        FuncType();
-    };
-
-    class Stmt : public Node {
-    public:
-        Stmt();
-    };
-
-    class CaseStmt : public Node {
-    public:
-        CaseStmt();
-    };
-
-    class Exp : public Node {
-    public:
-        Exp();
-    };
-
-    class Cond : public Node {
-    public:
-        Cond();
-    };
-
-    class LVal : public Node {
-    public:
-        LVal();
-    };
-
-    class AddExp : public Node {
-    public:
-        AddExp();
-    };
-
-    class MulExp : public Node {
-    public:
-        MulExp();
-    };
-
-    class RelExp : public Node {
-    public:
-        RelExp();
-    };
-
-    class EqExp : public Node {
-    public:
-        EqExp();
-    };
-
-    class LAndExp : public Node {
-    public:
-        LAndExp();
-    };
-
-    class LOrExp : public Node {
-    public:
-        LOrExp();
-    };
-
-    class UnaryExp : public Node {
-    public:
-        UnaryExp();
-    };
-
-    class UnaryOp : public Node {
-    public:
-        UnaryOp();
-    };
-
-    class PrimaryExp : public Node {
-    public:
-        PrimaryExp();
-    };
-
-    class Number : public Node {
-    public:
-        Number();
-    };
-
-    class ConstExp : public Node {
-    public:
-        ConstExp();
     };
 
     class TokenNode : public Node {

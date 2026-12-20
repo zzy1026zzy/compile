@@ -1,6 +1,5 @@
 #pragma once
-#include <string>
-#include <cstddef>
+
 #include <vector>
 #include "lexer.hpp"
 #include "ast.hpp"
@@ -35,14 +34,23 @@ namespace frontend {
         Nodeptr parseBType();
         Nodeptr parseFuncType();
 
-        // 表达式
+        // Stmt系列
         Nodeptr parseStmt();
+        Nodeptr parseAssignStmt();
+        Nodeptr parseIfStmt();
+        Nodeptr parseWhileStmt();
+        Nodeptr parseSwitchStmt();
+        Nodeptr parseReturnStmt();
+        Nodeptr parsePrintfStmt();
         Nodeptr parseCaseStmt();
+
+        // 表达式
         Nodeptr parseExp();
         Nodeptr parseCond();
         Nodeptr parseLVal();
         Nodeptr parsePrimaryExp();
         Nodeptr parseNumber();
+
         Nodeptr parseUnaryExp();
         Nodeptr parseUnaryOp();
         Nodeptr parseMulExp();
@@ -67,6 +75,7 @@ namespace frontend {
         bool match(TokenType type, int offset = 0);
         Token expect(TokenType type);
 
+        // 几个判断函数，判断当前token是否符合某种语法结构
         bool isFuncDef();
         bool isDecl();
         bool isBType(int offset = 0);

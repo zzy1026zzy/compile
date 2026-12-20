@@ -8,7 +8,6 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 # 指定需要编译的源文件
 add_executable(Compiler
     main.cpp
-    frontend/tokenTable.cpp
     frontend/token.cpp
     frontend/lexer.cpp
     frontend/ast.cpp

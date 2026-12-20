@@ -1,7 +1,5 @@
 #include <string>
-#include <cstddef>
 #include <unordered_map>
-#include <ctype.h>
 #include <iostream>
 #include "parser.hpp"
 #include "error.hpp"
@@ -58,6 +56,7 @@ namespace frontend {
         throw runtime_error("unexpected token in Parser::expect");
     }
 
+    // --------------- 几个判断函数 ---------------
     // 判断是否是普通函数定义。
     bool Parser::isFuncDef() {
         if (match(TokenType::INTTK, 0) &&
@@ -131,10 +130,10 @@ namespace frontend {
             match(TokenType::DEFAULTTK);
     }
 
-    //核心解析部分
+    // --------------- 核心解析部分 ---------------
     // 函数
     Nodeptr Parser::parseCompUnit() {
-        auto node = make_unique<CompUnit>();
+        auto node = make_unique<Node>(NodeType::COMP_UNIT);
         // isDecl
         while (isDecl()) {
             node->addChild(parseDecl());
@@ -149,7 +148,7 @@ namespace frontend {
     }
 
     Nodeptr Parser::parseMainFuncDef() {
-        auto node = make_unique<MainFuncDef>();
+        auto node = make_unique<Node>(NodeType::MAIN_FUNC_DEF);
         node->addChild(parseToken(TokenType::INTTK));
         node->addChild(parseToken(TokenType::MAINTK));
         node->addChild(parseToken(TokenType::LPARENT));
@@ -160,8 +159,7 @@ namespace frontend {
     }
 
     Nodeptr Parser::parseFuncDef() {
-        
-        auto node = make_unique<FuncDef>();
+        auto node = make_unique<Node>(NodeType::FUNC_DEF);
         node->addChild(parseFuncType());
         node->addChild(parseToken(TokenType::IDENFR));
         node->addChild(parseToken(TokenType::LPARENT));
@@ -175,7 +173,7 @@ namespace frontend {
     }
 
     Nodeptr Parser::parseFuncFParams() {
-        auto node = make_unique<FuncFParams>();
+        auto node = make_unique<Node>(NodeType::FUNC_F_PARAMS);
         node->addChild(parseFuncFParam());
         while(match(TokenType::COMMA)) {
             node->addChild(parseToken(TokenType::COMMA));
@@ -185,9 +183,10 @@ namespace frontend {
     }
 
     Nodeptr Parser::parseFuncFParam() {
-        auto node = make_unique<FuncFParam>();
+        auto node = make_unique<Node>(NodeType::FUNC_F_PARAM);
         node->addChild(parseBType());
         node->addChild(parseToken(TokenType::IDENFR));
+
         // 是否是一维数组
         if(match(TokenType::LBRACK)) {
             node->addChild(parseToken(TokenType::LBRACK));
@@ -197,7 +196,7 @@ namespace frontend {
     }
 
     Nodeptr Parser::parseFuncRParams() {
-        auto node = make_unique<FuncRParams>();
+        auto node = make_unique<Node>(NodeType::FUNC_R_PARAMS);
         node->addChild(parseExp());
         while(match(TokenType::COMMA)) {
             node->addChild(parseToken(TokenType::COMMA));
@@ -208,7 +207,7 @@ namespace frontend {
 
     // 声明
     Nodeptr Parser::parseDecl() {
-        auto node = make_unique<Decl>();
+        auto node = make_unique<Node>(NodeType::DECL);
         if(match(TokenType::CONSTTK)) {
             node->addChild(parseConstDecl());
         } 
@@ -219,7 +218,7 @@ namespace frontend {
     }
 
     Nodeptr Parser::parseConstDecl() {
-        auto node = make_unique<ConstDecl>();
+        auto node = make_unique<Node>(NodeType::CONST_DECL);
         node->addChild(parseToken(TokenType::CONSTTK));
         node->addChild(parseBType());
         node->addChild(parseConstDef());
@@ -233,7 +232,7 @@ namespace frontend {
     }
 
     Nodeptr Parser::parseConstDef() {
-        auto node = make_unique<ConstDef>();
+        auto node = make_unique<Node>(NodeType::CONST_DEF);
         node->addChild(parseToken(TokenType::IDENFR));
         // 是否是一维数组（内部是常量）
         if(match(TokenType::LBRACK)) {
@@ -247,7 +246,7 @@ namespace frontend {
     }
 
     Nodeptr Parser::parseConstInitVal() {
-        auto node = make_unique<ConstInitVal>();
+        auto node = make_unique<Node>(NodeType::CONST_INIT_VAL);
         if(match(TokenType::STRCON)) {
             node->addChild(parseToken(TokenType::STRCON));
         }
@@ -270,7 +269,7 @@ namespace frontend {
     }
 
     Nodeptr Parser::parseVarDecl() {
-        auto node = make_unique<VarDecl>();
+        auto node = make_unique<Node>(NodeType::VAR_DECL);
         if(match(TokenType::STATICTK)) {
             node->addChild(parseToken(TokenType::STATICTK));
         }
@@ -286,7 +285,7 @@ namespace frontend {
     }
 
     Nodeptr Parser::parseVarDef() {
-        auto node = make_unique<VarDef>();
+        auto node = make_unique<Node>(NodeType::VAR_DEF);
         node->addChild(parseToken(TokenType::IDENFR));
         // 是否是一维数组
         if(match(TokenType::LBRACK)) {
@@ -303,7 +302,7 @@ namespace frontend {
     }
 
     Nodeptr Parser::parseInitVal() {
-        auto node = make_unique<InitVal>();
+        auto node = make_unique<Node>(NodeType::INIT_VAL);
         if(match(TokenType::STRCON)) {
             node->addChild(parseToken(TokenType::STRCON));
         }
@@ -327,7 +326,7 @@ namespace frontend {
 
     // 语句和类型
     Nodeptr Parser::parseBlock() {
-        auto node = make_unique<Block>();
+        auto node = make_unique<Node>(NodeType::BLOCK);
         node->addChild(parseToken(TokenType::LBRACE));
         while(!match(TokenType::RBRACE) && !match(TokenType::EOFTK)) {
             node->addChild(parseBlockItem());
@@ -337,7 +336,7 @@ namespace frontend {
     }
 
     Nodeptr Parser::parseBlockItem() {
-        auto node = make_unique<BlockItem>();
+        auto node = make_unique<Node>(NodeType::BLOCK_ITEM);
         if (isDecl()) {
             node->addChild(parseDecl());
         } 
@@ -349,110 +348,143 @@ namespace frontend {
 
     Nodeptr Parser::parseBType() {
         // int char
-        auto node = make_unique<BType>();
+        auto node = make_unique<Node>(NodeType::BTYPE);
         node->addChild(parseToken(peek(0).getType()));
         return node;
     }
 
     Nodeptr Parser::parseFuncType() {
         // int char void
-        auto node = make_unique<FuncType>();
+        auto node = make_unique<Node>(NodeType::FUNC_TYPE);
         node->addChild(parseToken(peek(0).getType()));
         return node;
     }
 
-    // 表达式
+    // Stmt系列
     Nodeptr Parser::parseStmt() {
-        auto node = make_unique<Stmt>();
-
         if(isAssignStmt()) { // LVal = Exp ;
-            node->addChild(parseLVal());
-            node->addChild(parseToken(TokenType::ASSIGN));
-            node->addChild(parseExp());
-            node->addChild(parseToken(TokenType::SEMICN));
+            return parseAssignStmt();
         }
-
         else if(match(TokenType::LBRACE)) {
+            auto node = make_unique<Node>(NodeType::STMT);
             node->addChild(parseBlock()); // Block
+            return node;
         }
-
         else if(match(TokenType::IFTK)) {
-            node->addChild(parseToken(TokenType::IFTK));
-            node->addChild(parseToken(TokenType::LPARENT));
-            node->addChild(parseCond());
-            node->addChild(parseToken(TokenType::RPARENT));
-            node->addChild(parseStmt());
-            if(match(TokenType::ELSETK)) {
-                node->addChild(parseToken(TokenType::ELSETK));
-                node->addChild(parseStmt());
-            }
+            return parseIfStmt();
         }
-
         else if(match(TokenType::WHILETK)) {
-            node->addChild(parseToken(TokenType::WHILETK));
-            node->addChild(parseToken(TokenType::LPARENT));
-            node->addChild(parseCond());
-            node->addChild(parseToken(TokenType::RPARENT));
-            node->addChild(parseStmt());
+            return parseWhileStmt();
         }
-
         else if(match(TokenType::SWITCHTK)) {
-            node->addChild(parseToken(TokenType::SWITCHTK));
-            node->addChild(parseToken(TokenType::LPARENT));
-            node->addChild(parseExp());
-            node->addChild(parseToken(TokenType::RPARENT));
-            node->addChild(parseToken(TokenType::LBRACE));
-            while(match(TokenType::CASETK) || match(TokenType::DEFAULTTK)) {
-                node->addChild(parseCaseStmt());
-            }
-            node->addChild(parseToken(TokenType::RBRACE));
+            return parseSwitchStmt();
         }
-
-        else if(match(TokenType::BREAKTK)) {
-            node->addChild(parseToken(TokenType::BREAKTK));
+        // Stmt → 'break' ';' | 'continue' ';'
+        else if(match(TokenType::BREAKTK) || match(TokenType::CONTINUETK)) {
+            auto node = make_unique<Node>(NodeType::STMT);
+            node->addChild(parseToken(peek(0).getType()));
             node->addChild(parseToken(TokenType::SEMICN));
+            return node;
         }
-
-        else if(match(TokenType::CONTINUETK)) {
-            node->addChild(parseToken(TokenType::CONTINUETK));
-            node->addChild(parseToken(TokenType::SEMICN));
-        }
-
         else if(match(TokenType::RETURNTK)) {
-            node->addChild(parseToken(TokenType::RETURNTK));
-            if(!match(TokenType::SEMICN) && !match(TokenType::RBRACE) &&
-               !match(TokenType::EOFTK) && !isAssignStmt() && !isStmtStart()) {
-                node->addChild(parseExp());
-            }
-            node->addChild(parseToken(TokenType::SEMICN));
+            return parseReturnStmt();
         }
-
         else if(match(TokenType::PRINTFTK)) {
-            node->addChild(parseToken(TokenType::PRINTFTK));
-            node->addChild(parseToken(TokenType::LPARENT));
-            node->addChild(parseToken(TokenType::STRCON));
-            while(match(TokenType::COMMA)) {
-                node->addChild(parseToken(TokenType::COMMA));
-                node->addChild(parseExp());
-            }
-            node->addChild(parseToken(TokenType::RPARENT));
-            node->addChild(parseToken(TokenType::SEMICN));
+            return parsePrintfStmt();
         }
 
-        else if(match(TokenType::SEMICN)) {
+        // Stmt → [Exp] ';'
+        auto node = make_unique<Node>(NodeType::STMT);
+        if(match(TokenType::SEMICN)) {
             node->addChild(parseToken(TokenType::SEMICN)); // 空语句
         }
-
         else {
             node->addChild(parseExp()); // Exp
             node->addChild(parseToken(TokenType::SEMICN));
         }
+        return node;
+    }
 
+    // Stmt → LVal '=' Exp ';'
+    Nodeptr Parser::parseAssignStmt() {
+        auto node = make_unique<Node>(NodeType::STMT);
+        node->addChild(parseLVal());
+        node->addChild(parseToken(TokenType::ASSIGN));
+        node->addChild(parseExp());
+        node->addChild(parseToken(TokenType::SEMICN));
+        return node;
+    }
+
+    // Stmt → 'if' '(' Cond ')' Stmt [ 'else' Stmt ]
+    Nodeptr Parser::parseIfStmt() {
+        auto node = make_unique<Node>(NodeType::STMT);
+        node->addChild(parseToken(TokenType::IFTK));
+        node->addChild(parseToken(TokenType::LPARENT));
+        node->addChild(parseCond());
+        node->addChild(parseToken(TokenType::RPARENT));
+        node->addChild(parseStmt());
+        if(match(TokenType::ELSETK)) {
+            node->addChild(parseToken(TokenType::ELSETK));
+            node->addChild(parseStmt());
+        }
+        return node;
+    }
+
+    // Stmt → 'while' '(' Cond ')' Stmt
+    Nodeptr Parser::parseWhileStmt() {
+        auto node = make_unique<Node>(NodeType::STMT);
+        node->addChild(parseToken(TokenType::WHILETK));
+        node->addChild(parseToken(TokenType::LPARENT));
+        node->addChild(parseCond());
+        node->addChild(parseToken(TokenType::RPARENT));
+        node->addChild(parseStmt());
+        return node;
+    }
+
+    // Stmt → 'switch' '(' Exp ')' '{' { CaseStmt } '}'
+    Nodeptr Parser::parseSwitchStmt() {
+        auto node = make_unique<Node>(NodeType::STMT);
+        node->addChild(parseToken(TokenType::SWITCHTK));
+        node->addChild(parseToken(TokenType::LPARENT));
+        node->addChild(parseExp());
+        node->addChild(parseToken(TokenType::RPARENT));
+        node->addChild(parseToken(TokenType::LBRACE));
+        while(match(TokenType::CASETK) || match(TokenType::DEFAULTTK)) {
+            node->addChild(parseCaseStmt());
+        }
+        node->addChild(parseToken(TokenType::RBRACE));
+        return node;
+    }
+
+    // Stmt → 'return' [Exp] ';'
+    Nodeptr Parser::parseReturnStmt() {
+        auto node = make_unique<Node>(NodeType::STMT);
+        node->addChild(parseToken(TokenType::RETURNTK));
+        if(!match(TokenType::SEMICN) && !match(TokenType::RBRACE) &&
+           !match(TokenType::EOFTK) && !isAssignStmt() && !isStmtStart()) {
+            node->addChild(parseExp());
+        }
+        node->addChild(parseToken(TokenType::SEMICN));
+        return node;
+    }
+
+    // Stmt → 'printf' '(' StringConst { ',' Exp } ')' ';'
+    Nodeptr Parser::parsePrintfStmt() {
+        auto node = make_unique<Node>(NodeType::STMT);
+        node->addChild(parseToken(TokenType::PRINTFTK));
+        node->addChild(parseToken(TokenType::LPARENT));
+        node->addChild(parseToken(TokenType::STRCON));
+        while(match(TokenType::COMMA)) {
+            node->addChild(parseToken(TokenType::COMMA));
+            node->addChild(parseExp());
+        }
+        node->addChild(parseToken(TokenType::RPARENT));
+        node->addChild(parseToken(TokenType::SEMICN));
         return node;
     }
 
     Nodeptr Parser::parseCaseStmt() {
-        auto node = make_unique<CaseStmt>();
+        auto node = make_unique<Node>(NodeType::CASE_STMT);
         if(match(TokenType::CASETK)) {
             node->addChild(parseToken(TokenType::CASETK));
             node->addChild(parseNumber());
@@ -471,20 +503,21 @@ namespace frontend {
         return node;
     }
 
+    // 表达式
     Nodeptr Parser::parseExp() {
-        auto node = make_unique<Exp>();
+        auto node = make_unique<Node>(NodeType::EXP);
         node->addChild(parseAddExp());
         return node;
     }
 
     Nodeptr Parser::parseCond() {
-        auto node = make_unique<Cond>();
+        auto node = make_unique<Node>(NodeType::COND);
         node->addChild(parseLOrExp());
         return node;
     }
 
     Nodeptr Parser::parseLVal() {
-        auto node = make_unique<LVal>();
+        auto node = make_unique<Node>(NodeType::LVAL);
         node->addChild(parseToken(TokenType::IDENFR));
         if(match(TokenType::LBRACK)) {
             node->addChild(parseToken(TokenType::LBRACK));
@@ -495,7 +528,7 @@ namespace frontend {
     }
 
     Nodeptr Parser::parsePrimaryExp() {
-        auto node = make_unique<PrimaryExp>();
+        auto node = make_unique<Node>(NodeType::PRIMARY_EXP);
         if(match(TokenType::LPARENT)) {
             node->addChild(parseToken(TokenType::LPARENT));
             node->addChild(parseExp());
@@ -512,7 +545,7 @@ namespace frontend {
     }
 
     Nodeptr Parser::parseNumber() {
-        auto node = make_unique<Number>();
+        auto node = make_unique<Node>(NodeType::NUMBER);
         if (match(TokenType::INTCON)) {
             node->addChild(parseToken(TokenType::INTCON));
         } 
@@ -526,7 +559,7 @@ namespace frontend {
     }
 
     Nodeptr Parser::parseUnaryExp() {
-        auto node = make_unique<UnaryExp>();
+        auto node = make_unique<Node>(NodeType::UNARY_EXP);
         //'(' BType ')' UnaryExp
         if(match(TokenType::LPARENT) && isBType(1)) {
             node->addChild(parseToken(TokenType::LPARENT));
@@ -556,13 +589,13 @@ namespace frontend {
     }
 
     Nodeptr Parser::parseUnaryOp() {
-        auto node = make_unique<UnaryOp>();
+        auto node = make_unique<Node>(NodeType::UNARY_OP);
         node->addChild(parseToken(peek(0).getType()));
         return node;
     }
 
     Nodeptr Parser::parseMulExp() {
-        auto node = make_unique<MulExp>();
+        auto node = make_unique<Node>(NodeType::MUL_EXP);
         node->addChild(parseUnaryExp());
         while(match(TokenType::MULT) || match(TokenType::DIV) || match(TokenType::MOD)) {
             node->addChild(parseToken(peek(0).getType()));
@@ -572,7 +605,7 @@ namespace frontend {
     }
 
     Nodeptr Parser::parseAddExp() {
-        auto node = make_unique<AddExp>();
+        auto node = make_unique<Node>(NodeType::ADD_EXP);
         node->addChild(parseMulExp());
         while(match(TokenType::PLUS) || match(TokenType::MINU)) {
             node->addChild(parseToken(peek(0).getType()));
@@ -582,7 +615,7 @@ namespace frontend {
     }
 
     Nodeptr Parser::parseRelExp() {
-        auto node = make_unique<RelExp>();
+        auto node = make_unique<Node>(NodeType::REL_EXP);
         node->addChild(parseAddExp());
         while(match(TokenType::LSS) || match(TokenType::LEQ) || match(TokenType::GRE) || match(TokenType::GEQ)) {
             node->addChild(parseToken(peek(0).getType()));
@@ -592,7 +625,7 @@ namespace frontend {
     }
 
     Nodeptr Parser::parseEqExp() {
-        auto node = make_unique<EqExp>();
+        auto node = make_unique<Node>(NodeType::EQ_EXP);
         node->addChild(parseRelExp());
         while(match(TokenType::EQL) || match(TokenType::NEQ)) {
             node->addChild(parseToken(peek(0).getType()));
@@ -602,7 +635,7 @@ namespace frontend {
     }
 
     Nodeptr Parser::parseLAndExp() {
-        auto node = make_unique<LAndExp>();
+        auto node = make_unique<Node>(NodeType::LAND_EXP);
         node->addChild(parseEqExp());
         while(match(TokenType::AND)) {
             node->addChild(parseToken(TokenType::AND));
@@ -612,7 +645,7 @@ namespace frontend {
     }
 
     Nodeptr Parser::parseLOrExp() {
-        auto node = make_unique<LOrExp>();
+        auto node = make_unique<Node>(NodeType::LOR_EXP);
         node->addChild(parseLAndExp());
         while(match(TokenType::OR)) {
             node->addChild(parseToken(TokenType::OR));
@@ -622,7 +655,7 @@ namespace frontend {
     }
 
     Nodeptr Parser::parseConstExp() {
-        auto node = make_unique<ConstExp>();
+        auto node = make_unique<Node>(NodeType::CONST_EXP);
         node->addChild(parseAddExp());
         return node;
     }

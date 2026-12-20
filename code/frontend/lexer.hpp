@@ -3,7 +3,6 @@
 #include <cstddef>
 #include <vector>
 #include "token.hpp"
-#include "tokenTable.hpp"
 #include "error.hpp"
 
 using namespace std;
@@ -18,7 +17,7 @@ namespace frontend {
 
         private:
             vector<Token> tokenList;
-            string source;     //源程序字符串
+            string source;  //源程序字符串
             int curPos;     //当前字符串位置指针
             int curTokenPos;
             int lineNum;    //当前行号

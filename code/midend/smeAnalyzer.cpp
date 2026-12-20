@@ -692,7 +692,7 @@ namespace midend {
 
             // e类错误：数组不能参与一元运算
             if (expType.is_array) {
-                Errors.addError(node.getChild(0).node2token().getLine(), 'e');
+                Errors.addError(getNodeLine(node.getChild(0)), 'e');
                 expType.is_valid = false;
             }
             if (node.getChild(0).getType() == NodeType::UNARY_OP
