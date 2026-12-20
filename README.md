@@ -74,6 +74,37 @@ cmake --build build
 
 ### 3、语义分析部分
 
+**整体思路**
+
+`main.cpp` 在语法分析得到 AST 后，构造 `SemAnalyser`，初始符号表为 `nullptr`，调用 `analyze(*ast)` 从 `CompUnit` 根节点开始遍历语法树。遍历过程中，根据节点类型分派给各个 `visit` 函数，建立符号表和作用域，完成名字定义与使用、表达式类型、函数调用及语句合法性的检查。
+
+**符号表与作用域**
+
+- `midend/symbol.hpp/cpp` 定义 `Symbol` 和 `FuncSymbol`。`Symbol` 保存名字、定义行号、基本类型 `BType`（int/char/void）及是否为函数、常量、静态变量或数组等属性。通过 `makeSymbolType()` 根据这些属性得到符号表输出要求的具体类型，例如 `ConstIntArray`。`FuncSymbol` 在此基础上保存按顺序排列的形参符号，用于检查函数调用。
+- `midend/symbolList.hpp/cpp` 中的 `SymbolList` 表示一个作用域，保存作用域编号 `scope_num` 和父作用域 `par_scope`。`symbolsMap` 用于按名字快速查找符号，`symbolsList` 用于按声明顺序输出符号表。
+  - `addSymbol()` 通过 `findCurSymbol()` 检查当前作用域是否已有同名符号，检测 b 类重定义错误。
+  - `findSymbol()` 从当前作用域开始逐层向父作用域查找，优先返回最近的定义，因此支持局部变量遮蔽外层同名变量。
+- `midend/smeAnalyzer.hpp/cpp` 中的 `SemAnalyser` 通过 `cur_scope` 保存当前作用域，`allScopes` 保存按创建顺序排列的所有符号表。进入编译单元、函数或嵌套语句块时，由 `push_scope()` 创建新作用域并记录父作用域和编号；分析结束后调用 `pop_scope()` 回到父作用域。函数形参与函数体最外层的声明处于同一作用域，内部嵌套的 Block 则有独立的作用域。
+
+**语义分析的核心函数**
+
+- **遍历分派部分**由 `analyze()` 根据 `NodeType` 选择具体的分析函数，`analyzeChildren()` 按顺序遍历子节点。例如遇到 `CONST_DECL` 调用 `visitConstDecl()`，遇到 `STMT` 调用 `visitStmt()`。通过自顶向下遍历，在使用标识符时可以查找此前已经建立的符号表。
+- **声明与函数部分**负责建立符号表。
+  - `visitConstDecl()` 和 `visitVarDecl()` 从 AST 中提取声明的基本类型，以及 const、static、数组等信息，逐个构造 `Symbol` 并加入当前作用域。随后调用 `visitInitializer()` 分析数组长度及各个初始化表达式，其中数组长度必须为 int 类型。
+  - `visitFuncDef()` 在外层作用域添加 `FuncSymbol`，进入函数作用域后由 `visitFuncFParam()` 建立形参符号表，同时将形参信息记录在函数符号中，再遍历函数体。`visitMainFuncDef()` 处理主函数作用域。使用 `returnType` 保存当前函数的返回类型，并通过 `hasReturn()` 检查有返回值的函数末尾是否存在 return 语句（g 类错误）。
+- **语句部分**以 `visitStmt()` 为入口，根据首个子节点的类型或关键字分派到对应的语句分析函数。
+  - `visitAssignStmt()` 调用 `checkWritableLVal()` 和 `visitExp()` 获取赋值两端的类型，检查常量赋值及左右类型匹配（h/e 类错误）。
+  - `visitIfStmt()`、`visitWhileStmt()` 递归分析条件和语句体，`visitSwitchStmt()` 检查 switch 表达式与 case 常量的类型以及重复分支（e/n 类错误）。通过 `loopDepth` 和 `switchDepth` 记录嵌套层数，判断 break、continue 是否处于允许的语句环境（m 类错误）。
+  - `visitReturnStmt()` 根据当前函数返回类型检查返回语句（e/f 类错误）；`visitPrintfStmt()` 解析格式字符串中的 `%d`、`%c`、`%s`，检查实参类型和数量（e/l 类错误）。
+- **表达式部分**以 `visitExp()` 为统一入口。表达式分析函数返回 `ExprInfo`，包含基本类型、是否为数组和类型是否合法的信息，供外层表达式及语句的类型检查使用。
+  - `visitLVal()` 根据标识符查找符号，检查名字是否定义、数组下标及使用方式是否合法（c/e 类错误）；`checkWritableLVal()` 在此基础上检查是否为常量。
+  - `visitUnaryExp()` 处理基本表达式、一元运算、函数调用与显式类型转换，其中 `visitFuncCall()` 根据 `FuncSymbol` 检查用户函数的实参与形参数量及类型，并返回函数的返回值类型（c/d/e 类错误）。
+  - `visitBinaryExp()` 依次分析二元运算的左、右操作数，检查数组参与运算及类型不匹配的问题。比较和逻辑运算产生 int 类型的结果，`isSameExpType()` 用于判断两个表达式的类型是否一致。
+
+**语义分析的结果**
+
+语义错误通过 `error.hpp` 中的全局 `Errors` 记录，`getNodeLine()` 可以递归获取语法节点中第一个 Token 的行号。若存在错误，`main.cpp` 按行号排序并输出 `error.txt`；否则调用 `SemAnalyser::output()`，按作用域编号和符号声明顺序生成 `symbol.txt`。同时通过 `getAllScopes()` 将已建立的符号表传给 `IRBuilder`，后续在 `Symbol` 中绑定对应的 LLVM IR `Value`，复用语义分析建立的名字与作用域信息。
+
 ### 4、中间代码部分
 
 #### LLVM运行
