@@ -13,6 +13,6 @@
 
 固定样例覆盖 a～n；随机错误注入目前覆盖 b/c/d/e/h/i/j/l/m/n，不代替固定样例。L2 正确程序检查 Token 序列、文法标记和指定归约次数；文件样例及课程示例额外比较完整输出。
 
-**当前已知失败：`cases/e_unary_array.c`。** `-a` 中 `a` 是数组，正确输出为 `3 e`，当前编译器输出 `-1 e`。原因是 `getUnaryExpType()` 对 `UNARY_OP` 直接调用 `node2token()`，这个非 Token 节点会返回行号 -1。测试保留正确答案，尚未修改 `code`。
+**回归用例：`cases/e_unary_array.c`。** `-a` 中 `a` 是数组，正确输出为 `3 e`。原先 `getUnaryExpType()` 对 `UNARY_OP` 直接调用 `node2token()` 导致报错行号为 -1，现已改用 `getNodeLine()` 并通过该用例。
 
 新增样例放 `.c` 和同名 `.symbol.txt` / `.error.txt`，参考 [总说明](../README.md)。失败源程序和差异保存在 `.work` 中。

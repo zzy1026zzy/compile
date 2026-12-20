@@ -9,6 +9,7 @@ cd code
 cmake -B build -S . -G Ninja
 cmake --build build
 & '.\build\Compiler.exe'
+
 # 优化前后的版本
 & '.\build\Compiler.exe' --dump-opt
 ```
@@ -21,9 +22,59 @@ cmake --build build
 - 语法分析输出：`parser.txt`
 - 语义分析输出：`symbol.txt`
 - llvm输出：`llvm_ir.txt`
+- mips输出：`mips.txt`
 - 错误输出：发现已处理错误时写入 `error.txt`。
 
-### 中间代码思路
+### 1、词法分析部分
+
+**整体思路**
+
+`main.cpp` 读取 `testfile.txt` 中的源程序字符串，构造 `Lexer`，通过 `scan_all()` 逐字符扫描源程序，最后调用 `get_tokenList()` 获取 Token 序列，交给语法分析。
+
+- `frontend/token.hpp/cpp` 定义 `TokenType`、关键字表和运算符表，以及 Token 类。每个 Token 保存类型、单词内容和所在行号，供语法分析和错误处理使用。通过宏统一定义三类 Token，自动生成枚举、查找表和输出名称。
+- `frontend/lexer.hpp/cpp` 中的 `Lexer` 保存源程序、当前位置 `curPos`、行号 `lineNum` 及 `tokenList`，通过 `peek_char(offset)` 查看指定偏移处的字符，`adv_char()` 推进扫描位置。扫描到换行符时更新行号。
+- `scan_all()` 反复调用 `scan_token()`，将识别出的 Token 加入序列，直到读到 `EOFTK`。`scan_token()` 先调用 `skip_white()` 和 `skip_comment()` 跳过空白及注释，后者使用 `is_line_comment` 和 `is_para_comment` 记录扫描状态，分别处理两类注释。随后根据当前字符分派到对应的识别函数。
+
+**单词识别的核心函数**
+
+- `read_ident_or_key()` 连续读取字母、数字和下划线，并通过 `reservedWords` 查表。例如 `int` 为 `INTTK`，`integer` 为 `IDENFR`。
+- `read_number()` 连续读取数字字符，构造 `INTCON` 类型的 Token。
+- `read_char()` 和 `read_string()` 分别以单引号和双引号为界读取字符及字符串常量，保留引号和转义字符等原始内容，供后续阶段分析和求值。
+- `read_op_or_delim()` 查询 `opWords`，按照最长匹配原则识别运算符和分隔符，根据表中最长运算符的长度由长到短尝试匹配，例如优先匹配 `>=`，其次匹配 `>`。遇到单独的 `&` 或 `|` 时记录 a 类错误，并按对应的逻辑运算符继续分析。
+
+语义分析通过后，`main.cpp` 遍历 Token 序列（省略 `EOFTK`），输出 `lexer.txt`。
+
+### 2、语法分析部分
+
+**整体思路**
+
+`main.cpp` 获得词法分析生成的 `vector<Token>` 后，构造 `Parser` 并调用 `parseCompUnit()`。采用递归下降法，从文法的开始符号 `CompUnit` 出发，自顶向下匹配各级文法成分，构建 AST，供后续语义分析和中间代码生成使用。
+
+- `frontend/parser.hpp/cpp` 中的 `Parser` 维护 Token 序列以及当前位置，通过 `peek()`、`match()` 向前查看和判断 Token，`advance()` 消耗当前 Token，`expect()` 匹配指定类型的 Token。`parseToken()` 将匹配到的 Token 封装为叶节点。`isDecl()`、`isFuncDef()`、`isAssignStmt()` 等函数用于判断当前文法分支。例如通过后续是否存在左小括号区分 `int a;` 和 `int f()`。
+- `frontend/ast.hpp/cpp` 中的 `Node` 保存 `NodeType` 和子节点序列，`TokenNode` 额外保存具体的 Token。通过 `NODE_TYPES` 统一定义非终结符的类型及输出名称。各个 `parse` 函数创建相应类型的节点，再按照文法顺序递归解析并通过 `addChild()` 添加子节点。语义分析和 IRBuilder 可通过 `getChild()` 获取对应成分。
+
+**递归下降的核心函数**
+
+- **函数部分**由 `parseCompUnit()` 按 `CompUnit → {Decl} {FuncDef} MainFuncDef` 依次解析全局声明、普通函数定义和主函数定义。
+  - `parseFuncDef()` 解析函数类型、名称、形参表和函数体，`parseMainFuncDef()` 处理主函数。
+  - `parseFuncFParams()` 循环调用 `parseFuncFParam()` 解析包括数组形参在内的形参表，`parseFuncRParams()` 则解析实参表达式列表。
+- **声明部分**由 `parseDecl()` 区分常量声明和变量声明，分别调用 `parseConstDecl()` 和 `parseVarDecl()`。
+  - `parseConstDef()`、`parseVarDef()` 处理标识符、可选数组长度及初值，外层声明函数处理逗号分隔的多个定义。
+  - `parseConstInitVal()` 和 `parseInitVal()` 根据文法分别解析常量表达式或普通表达式初值、花括号内的初始化列表以及字符串初值。
+
+- **语句和类型部分**中，`parseBlock()` 在一对花括号内反复调用 `parseBlockItem()`，每个块项可根据文法解析为声明或语句。`parseBType()`、`parseFuncType()` 分别解析基本类型及函数返回类型。
+  - `parseStmt()` 通过 `isAssignStmt()` 和关键字判断语句类型，调用 `parseAssignStmt()`、`parseReturnStmt()`、`parsePrintfStmt()` 等函数。
+  - `parseIfStmt()` 和 `parseWhileStmt()` 先解析条件，再递归调用 `parseStmt()` 解析分支或循环体，因此能够支持多层嵌套。`parseSwitchStmt()` 则重复调用 `parseCaseStmt()` 解析各个 case 和 default 分支。
+
+- **表达式部分**中，`parseExp()` 和 `parseCond()` 分别从 `AddExp` 和 `LOrExp` 开始解析。每一级表达式函数先解析优先级更高的运算，再匹配本级运算符。
+  - `parsePrimaryExp()` 解析括号表达式、左值和数值，`parseUnaryExp()` 进一步区分基本表达式、一元运算、函数调用和显式类型转换四种形式。
+  - `parseMulExp()`、`parseAddExp()`、`parseRelExp()`、`parseEqExp()`、`parseLAndExp()` 和 `parseLOrExp()` 分层处理算术、比较和逻辑运算。对于文法中的左递归形式，将连续的运算符和操作数改用循环解析，例如 `parseAddExp()` 先解析一个 `MulExp`，再循环解析加减运算，因此 `a+b*c` 中乘法会优先结合。
+
+在错误处理方面，`expect()` 检测缺少分号、右小括号和右中括号（i/j/k 类错误），按前一个已消费 Token 的行号报错，并补充缺失的 Token 以继续解析。语义分析结束后，若程序无错误，调用 AST 的 `output()` 按照课程组要求递归输出 Token 和文法标记，其中左递归表达式按归约顺序输出对应标记，最终生成 `parser.txt`。
+
+### 3、语义分析部分
+
+### 4、中间代码部分
 
 #### LLVM运行
 ```
@@ -89,7 +140,7 @@ module.hpp	**整个程序的容器**，保存全局变量和函数，并提供�
     - `emitDecl()` 将 `VarDecl` 和 `ConstDecl` 交给 `emitDef()`；全局常量输出 `constant`，局部声明用 `alloca`，按需生成 `load` / `store`。
     - 嵌套 `Block` 已接通 scope 的进入与退出。沿用 `SemAnalyser::getAllScopes()`，由 `visibleSymbols` 跳过后面才声明的同名符号。
 
-#### **第八章、第十一章（标量）：字符常量与显式强转。**（完成）
+#### 第八章、第十一章（标量）：字符常量与显式强转。（完成）
 
 - 要求实现：已有 `i8`、`ConstantChar`、`udiv/urem` 和 `zext` 输出。
 - 现有实现：
@@ -179,10 +230,6 @@ fix：创建emitLocalAlloca函数，将alloca指令插入到当前函数的入�
 
 2、针对同一函数里，不同作用域的同名 static 会生成重复的 LLVM 全局定义
 fix：不同作用域的同名 static 需要使用函数名、作用域编号和变量名共同构造唯一的 LLVM 全局名。
-
-
-
-
 
 ### 后端代码生成
 
