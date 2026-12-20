@@ -39,20 +39,26 @@ namespace midend {
         void visitConstDecl(Node& node);
         void visitVarDecl(Node& node);
         void visitInitializer(Node& node);
-        void visitFuncDef(Node& node); 
-        void visitFuncFParam(Node& node, FuncSymbol& funcSymbol);
+        void visitFuncDef(Node& node);
         void visitMainFuncDef(Node& node);
-        
-        // 提取信息
-        void visitLVal(Node& node);
-        void visitFuncCall(Node& node);
+        void visitFuncFParam(Node& node, FuncSymbol& funcSymbol);
+
+        // Stmt 系列
         void visitStmt(Node& node);
+        void visitAssignStmt(Node& node);
+        void visitIfStmt(Node& node);
+        void visitWhileStmt(Node& node);
+        void visitSwitchStmt(Node& node);
+        void visitReturnStmt(Node& node);
+        void visitPrintfStmt(Node& node);
 
         // 分派表达式解析
-        ExprInfo getExpType(Node& node);
-        ExprInfo getLValType(Node& node);
-        ExprInfo getUnaryExpType(Node& node);
-        ExprInfo getBinaryExpType(Node& node);
+        ExprInfo visitExp(Node& node);
+        ExprInfo visitLVal(Node& node);
+        ExprInfo checkWritableLVal(Node& node);
+        ExprInfo visitUnaryExp(Node& node);
+        ExprInfo visitFuncCall(Node& node);
+        ExprInfo visitBinaryExp(Node& node);
 
         bool isSameExpType(const ExprInfo& exp1, const ExprInfo& exp2);
         bool isFuncCall(Node& node);

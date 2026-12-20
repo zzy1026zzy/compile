@@ -30,14 +30,21 @@ public:
     Module& getModule();                    // 中端优化直接修改module
     
     // ------------生成LLVM IR的工具函数------------
-    shared_ptr<Function> createFunc(const Node& node);
-    ConstExpResult evalConstExp(const Node& node);
-    shared_ptr<Function> makeExternalFunc(const string& name);
+    // 函数创建
+    FunctionPtr createFunc(const Node& node);
+    FunctionPtr createExternalFunc(const string& name);
 
-    shared_ptr<BasicBlock> createBlock(const string& name);
-    void startBlock(const shared_ptr<BasicBlock>& block);
-    bool isTerminated(const shared_ptr<BasicBlock>& block) const;
-    ValuePtr BooltoInt(ValuePtr value);
+    // 基本块管理
+    BlockPtr createBlock(const string& name);
+    void startBlock(const BlockPtr& block);
+    bool isBlockTerminated(const BlockPtr& block) const;
+
+    // 表达式辅助函数
+    ConstExpResult evalConstExp(const Node& node);
+    ValuePtr emitBoolToInt(ValuePtr value);
+
+    // 命名管理
+    string newValueName();
 
     // ------------生成LLVM IR的核心函数------------
     void emitFunc(const Node& node);
@@ -56,6 +63,7 @@ public:
     void emitSwitch(const Node& node);
     void emitCaseStmt(const Node& node);
 
+    // Exp 部分
     void emitCond(const Node& node, const BlockPtr& onTrue, const BlockPtr& onFalse);
     void emitLOrExp(const Node& node, const BlockPtr& onTrue, const BlockPtr& onFalse);
     void emitLAndExp(const Node& node, const BlockPtr& onTrue, const BlockPtr& onFalse);
@@ -64,7 +72,7 @@ public:
 
     ValuePtr emitExp(const Node& node);
     ValuePtr emitUnaryExp(const Node& node);
-    ValuePtr emitCall(const shared_ptr<Function>& function,
+    ValuePtr emitCall(const FunctionPtr& function,
                             const vector<ValuePtr>& args);
     ValuePtr emitAddExp(const Node& node);
     ValuePtr emitMulExp(const Node& node);
@@ -75,13 +83,12 @@ public:
     void exitScope();
 
     int nextValueId = 0;
-    string newValueName();
 
 private:
     // irBuilder遍历中，当前所在函数和基本块
     Module module;
-    shared_ptr<Function> curFunction;
-    shared_ptr<BasicBlock> curBlock;
+    FunctionPtr curFunction;
+    BlockPtr curBlock;
     
     // scope管理
     const vector<shared_ptr<SymbolList>>& allScope;

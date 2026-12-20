@@ -1,9 +1,7 @@
-
 #include <vector>
 #include <string>
 #include <string_view>
-#include <cstddef>
-#include <unordered_map>
+#include <unordered_set>
 
 #include "frontend/ast.hpp"
 #include "smeAnalyzer.hpp"
@@ -53,7 +51,7 @@ namespace midend {
 
             case NodeType::EXP:
             case NodeType::COND:
-                getExpType(node);
+                visitExp(node);
                 break;
 
             case NodeType::LVAL:
@@ -100,7 +98,7 @@ namespace midend {
         }
     }
 
-    // 解析核心语法成分
+    // 语义分析：解析核心语法成分
     void SemAnalyser::visitConstDecl(Node& node) {
         // fix: 从Btype节点，继续获取INTTK或CHARTK
         Token typeToken = node.getChild(1).getChild(0).node2token();
@@ -171,7 +169,7 @@ namespace midend {
             bool is_array = node.getChildren().size() > 1
                 && node.getChild(1).node2token().getType() == TokenType::LBRACK;
             if (is_array) {
-                ExprInfo lengthType = getExpType(node.getChild(2));
+                ExprInfo lengthType = visitExp(node.getChild(2));
                 // e类错误：数组长度必须是int类型的表达式
                 if (lengthType.is_valid
                     && (lengthType.type != BType::INT || lengthType.is_array)) {
@@ -180,7 +178,7 @@ namespace midend {
             }
         }
         if (node.getType() == NodeType::EXP || node.getType() == NodeType::CONST_EXP) {
-            getExpType(node);
+            visitExp(node);
             return;
         }
         for (const auto& child : node.getChildren()) {
@@ -275,66 +273,402 @@ namespace midend {
         }
     }
 
-    // 提取信息
-    void SemAnalyser::visitLVal(Node& node) {
-        // LVal: 查找符号表，获取符号信息
-        Token identToken = node.getChild(0).node2token();
-        string name = identToken.getWord();
-        auto symbol = cur_scope->findSymbol(name);
-
-        // c类错误：未定义的名字
-        if(symbol == nullptr) { 
-            Errors.addError(identToken.getLine(), 'c');
+    // 语义分析：Stmt 系列
+    void SemAnalyser::visitStmt(Node& node) {
+        if (node.getChildren().empty()) {
             return;
+        }
+        Node& first = node.getChild(0);
+
+        // 赋值：检查LVal常量，类型是否匹配
+        if (first.getType() == NodeType::LVAL) {
+            visitAssignStmt(node);
+            return;
+        }
+
+        // 关键字语句分类解析
+        if (first.getType() == NodeType::TOKEN_NODE) {
+            Token token = first.node2token();
+            switch (token.getType()) {
+                // 解析if语句
+                case TokenType::IFTK:
+                    visitIfStmt(node);
+                    break;
+                // 解析while语句
+                case TokenType::WHILETK:
+                    visitWhileStmt(node);
+                    break;
+                // 解析switch语句
+                case TokenType::SWITCHTK:
+                    visitSwitchStmt(node);
+                    break;
+                // 解析break语句
+                case TokenType::BREAKTK:
+                    // m类错误：在非循环块中使用break语句
+                    if (loopDepth == 0 && switchDepth == 0) {
+                        Errors.addError(token.getLine(), 'm');
+                    }
+                    break;
+                // 解析continue语句
+                case TokenType::CONTINUETK:
+                    // m类错误：在非循环块中使用continue语句
+                    if (loopDepth == 0) {
+                        Errors.addError(token.getLine(), 'm');
+                    }
+                    break;
+                // 解析return语句
+                case TokenType::RETURNTK:
+                    visitReturnStmt(node);
+                    break;
+                // 解析printf语句
+                case TokenType::PRINTFTK:
+                    visitPrintfStmt(node);
+                    break;
+                default:
+                    analyzeChildren(node);
+                    break;
+            }
+            return;
+        }
+
+        // 表达式语句或语句块
+        if (first.getType() == NodeType::BLOCK) {
+            analyze(first);
+        }
+        else if (first.getType() == NodeType::EXP) {
+            visitExp(first);
         }
     }
 
-    void SemAnalyser::visitFuncCall(Node& node) {
+    // Stmt → LVal '=' Exp ';'
+    void SemAnalyser::visitAssignStmt(Node& node) {
+        Node& lval = node.getChild(0);
+        ExprInfo leftType = checkWritableLVal(lval);
+        ExprInfo rightType = visitExp(node.getChild(2));
+
+        // e类错误：赋值语句左右类型不匹配
+        if (leftType.is_valid && rightType.is_valid && !isSameExpType(leftType, rightType)) {
+            Errors.addError(getNodeLine(lval), 'e');
+        }
+    }
+
+    // Stmt → 'if' '(' Cond ')' Stmt [ 'else' Stmt ]
+    void SemAnalyser::visitIfStmt(Node& node) {
+        for (const auto& child : node.getChildren()) {
+            if (child->getType() == NodeType::COND) {
+                visitExp(*child);
+            }
+            else if (child->getType() == NodeType::STMT) {
+                analyze(*child);
+            }
+        }
+    }
+
+    // Stmt → 'while' '(' Cond ')' Stmt
+    void SemAnalyser::visitWhileStmt(Node& node) {
+        visitExp(node.getChild(2));
+        loopDepth++;
+        analyze(node.getChild(4));
+        loopDepth--;
+    }
+
+    // Stmt → 'switch' '(' Exp ')' '{' { CaseStmt } '}'
+    void SemAnalyser::visitSwitchStmt(Node& node) {
+        ExprInfo switchType = visitExp(node.getChild(2));
+        // e类错误：switch表达式必须是int或char基本类型
+        if (switchType.is_valid
+            && (switchType.is_array || switchType.type == BType::VOID)) {
+            Errors.addError(getNodeLine(node.getChild(2)), 'e');
+        }
+        unordered_set<string> caseValues;
+        bool hasDefault = false;
+        switchDepth++;
+        for (auto & child : node.getChildren()) {
+            if (child->getType() != NodeType::CASE_STMT) {
+                continue;
+            }
+            Token caseToken = child->getChild(0).node2token();
+            if (caseToken.getType() == TokenType::DEFAULTTK) {
+                // n类错误：switch语句中default分支重复
+                if (hasDefault) {
+                    Errors.addError(caseToken.getLine(), 'n');
+                }
+                hasDefault = true;
+            }
+            else {
+                Token numberToken = child->getChild(1).getChild(0).node2token();
+                // n类错误：switch语句中case常量重复
+                if (!caseValues.insert(numberToken.getWord()).second) {
+                    Errors.addError(caseToken.getLine(), 'n');
+                }
+                BType numberType = numberToken.getType() == TokenType::CHARCON
+                    ? BType::CHAR : BType::INT;
+                ExprInfo caseType = {numberType, false, true};
+
+                // e类错误：switch表达式与case常量类型不匹配
+                if (!isSameExpType(switchType, caseType)) {
+                    Errors.addError(numberToken.getLine(), 'e');
+                }
+            }
+            analyze(*child);
+        }
+        switchDepth--;
+    }
+
+    // Stmt → 'return' [Exp] ';'
+    void SemAnalyser::visitReturnStmt(Node& node) {
+        Token token = node.getChild(0).node2token();
+        // 读取返回值
+        bool hasExp = node.getChildren().size() > 2
+            && node.getChild(1).getType() == NodeType::EXP;
+
+        // f类错误：无返回值的函数存在不匹配的return语句
+        if (returnType == BType::VOID && hasExp) {
+            Errors.addError(token.getLine(), 'f');
+        }
+        else if (hasExp) {
+            ExprInfo expType = visitExp(node.getChild(1));
+            ExprInfo funcType = {returnType, false, true};
+            // e类错误：函数返回值类型不匹配
+            if (expType.is_valid && !isSameExpType(expType, funcType)) {
+                Errors.addError(token.getLine(), 'e');
+            }
+        }
+
+        // e类错误：有返回值的函数return类型不匹配
+        else if (returnType != BType::VOID) {
+            Errors.addError(token.getLine(), 'e');
+        }
+    }
+
+    // Stmt → 'printf' '(' StringConst { ',' Exp } ')' ';'
+    void SemAnalyser::visitPrintfStmt(Node& node) {
+        Token token = node.getChild(0).node2token();
+        vector<ExprInfo> formatTypes;
+        string format = node.getChild(2).node2token().getWord();
+
+        // 解析格式字符串
+        for (int i = 0; i + 1 < format.size(); i++) {
+            if (format[i] == '%' && format[i + 1] == 'd') {
+                formatTypes.push_back({BType::INT, false, true});
+            }
+            else if (format[i] == '%' && format[i + 1] == 'c') {
+                formatTypes.push_back({BType::CHAR, false, true});
+            }
+            else if (format[i] == '%' && format[i + 1] == 's') {
+                formatTypes.push_back({BType::CHAR, true, true});
+            }
+        }
+        int expIndex = 0;
+        for (int i = 3; i < node.getChildren().size(); i++) {
+            if (node.getChild(i).getType() != NodeType::EXP) {
+                continue;
+            }
+            ExprInfo expType = visitExp(node.getChild(i));
+
+            // e类错误：printf格式字符串与表达式类型不匹配
+            if (expIndex < formatTypes.size() && expType.is_valid
+                && !isSameExpType(expType, formatTypes[expIndex])) {
+                Errors.addError(getNodeLine(node.getChild(i)), 'e');
+            }
+            expIndex++;
+        }
+
+        // l类错误：printf格式字符串与表达式个数不匹配
+        if (expIndex != formatTypes.size()) {
+            Errors.addError(token.getLine(), 'l');
+        }
+    }
+
+    // 语义分析：表达式部分
+    // 分派表达式解析
+    ExprInfo SemAnalyser::visitExp(Node& node) {
+        switch (node.getType()) {
+            case NodeType::EXP:        // Exp → AddExp
+            case NodeType::COND:       // Cond → LOrExp
+            case NodeType::CONST_EXP:  // ConstExp → AddExp
+                return node.getChildren().empty()
+                    ? ExprInfo{BType::INT, false, false}
+                    : visitExp(node.getChild(0));
+            case NodeType::LVAL:
+                return visitLVal(node);
+            case NodeType::NUMBER: {
+                Token token = node.getChild(0).node2token();
+                return {token.getType() == TokenType::CHARCON ? BType::CHAR : BType::INT,
+                    false, true};
+            }
+            case NodeType::PRIMARY_EXP:
+                if (node.getChildren().empty()) {
+                    return {BType::INT, false, false};
+                }
+                if (node.getChildren().size() == 3) {
+                    return visitExp(node.getChild(1));
+                }
+                return visitExp(node.getChild(0));
+            case NodeType::UNARY_EXP:
+                return visitUnaryExp(node);
+            case NodeType::MUL_EXP:    // MulExp → UnaryExp { ('*'|'/'|'%') UnaryExp }
+            case NodeType::ADD_EXP:    // AddExp → MulExp { ('+'|'-') MulExp }
+            case NodeType::REL_EXP:    // RelExp → AddExp { ('<'|'>'|'<='|'>=') AddExp }
+            case NodeType::EQ_EXP:     // EqExp → RelExp { ('=='|'!=') RelExp }
+            case NodeType::LAND_EXP:   // LAndExp → EqExp { '&&' EqExp }
+            case NodeType::LOR_EXP:    // LOrExp → LAndExp { '||' LAndExp }
+                return visitBinaryExp(node);
+            default:
+                return node.getChildren().empty()
+                    ? ExprInfo{BType::INT, false, false}
+                    : visitExp(node.getChild(0));
+        }
+    }
+
+    // 获取左值表达式类型
+    // LVal → Ident [ '[' Exp ']' ]
+    ExprInfo SemAnalyser::visitLVal(Node& node) {
+        Token identToken = node.getChild(0).node2token();
+        auto symbol = cur_scope->findSymbol(identToken.getWord());
+
+        // c类错误：未定义的名字
+        if (symbol == nullptr) {
+            Errors.addError(identToken.getLine(), 'c');
+            return {BType::INT, false, false};
+        }
+
+        // e类错误：不能将函数名作为变量或数组使用
+        if (symbol->isFunc()) {
+            Errors.addError(identToken.getLine(), 'e');
+            return {symbol->getBType(), false, false};
+        }
+
+        bool hasIndex = node.getChildren().size() > 1;
+
+        // e类错误：不能将非数组类型变量进行数组访问
+        if (hasIndex && !symbol->isArray()) {
+            Errors.addError(identToken.getLine(), 'e');
+            return {symbol->getBType(), false, false};
+        }
+        if (hasIndex) {
+            ExprInfo indexType = visitExp(node.getChild(2));
+            // e类错误：数组下标必须是int类型
+            if (indexType.is_valid && (indexType.type != BType::INT || indexType.is_array)) {
+                Errors.addError(identToken.getLine(), 'e');
+                return {symbol->getBType(), false, false};
+            }
+        }
+        return {symbol->getBType(), symbol->isArray() && !hasIndex, true};
+    }
+
+    // 检查需要修改值的左值
+    ExprInfo SemAnalyser::checkWritableLVal(Node& node) {
+        ExprInfo type = visitLVal(node);
+        Token identToken = node.getChild(0).node2token();
+        auto symbol = cur_scope->findSymbol(identToken.getWord());
+
+        // h类错误：不能改变常量的值
+        if (symbol != nullptr && symbol->isConst()) {
+            Errors.addError(identToken.getLine(), 'h');
+        }
+        return type;
+    }
+
+    // 获取一元表达式类型
+    ExprInfo SemAnalyser::visitUnaryExp(Node& node) {
+        // UnaryExp → PrimaryExp
+        if (node.getChildren().size() == 1) {
+            return visitExp(node.getChild(0));
+        }
+
+        // UnaryExp → Ident '(' [FuncRParams] ')'
+        if (isFuncCall(node)) {
+            return visitFuncCall(node);
+        }
+
+        // UnaryExp → UnaryOp UnaryExp
+        if (node.getChildren().size() == 2) {
+            ExprInfo expType = visitExp(node.getChild(1));
+
+            // e类错误：数组不能参与一元运算
+            if (expType.is_array) {
+                Errors.addError(getNodeLine(node.getChild(0)), 'e');
+                expType.is_valid = false;
+            }
+            if (node.getChild(0).getType() == NodeType::UNARY_OP
+                && node.getChild(0).getChild(0).node2token().getType() == TokenType::NOT) {
+                expType.type = BType::INT;
+            }
+            return expType;
+        }
+
+        // UnaryExp → BType '(' Exp ')'
+        if (node.getChildren().size() == 4
+            && node.getChild(1).getType() == NodeType::BTYPE) {
+            ExprInfo expType = visitExp(node.getChild(3));
+            // e类错误：显式类型转换的操作数必须是int或char基本类型
+            if (expType.is_valid && (expType.is_array || expType.type == BType::VOID)) {
+                Errors.addError(node.getChild(1).getChild(0).node2token().getLine(), 'e');
+                expType.is_valid = false;
+            }
+            return {node.getChild(1).getChild(0).node2token().getType() == TokenType::CHARTK
+                ? BType::CHAR : BType::INT, false, expType.is_valid};
+        }
+        
+        return {BType::INT, false, false};
+    }
+
+    // UnaryExp → Ident '(' [FuncRParams] ')'
+    ExprInfo SemAnalyser::visitFuncCall(Node& node) {
         // UnaryExp: 查找符号表，获取符号信息
         Token identToken = node.getChild(0).node2token();
-        string name = identToken.getWord();
-        auto symbol = cur_scope->findSymbol(name);       
+        const string& name = identToken.getWord();
+        auto symbol = cur_scope->findSymbol(name);
 
-        // c类错误：未定义的名字 
-        if(symbol == nullptr) {
-            // 运行库函数不加入用户符号表，但可以直接调用
-            if (name == "get_int" || name == "get_char" || name == "get_string"
-                || name == "put_int" || name == "put_char"
-                || name == "put_str" || name == "put_string") {
-                return;
+        if (symbol == nullptr || !symbol->isFunc()) {
+            // e类错误：误用变量名调用函数
+            if (symbol != nullptr) {
+                Errors.addError(identToken.getLine(), 'e');
             }
-            Errors.addError(identToken.getLine(), 'c');
-            return;
-        }
 
-        // e类错误：误用变量名调用函数
-        if(!symbol->isFunc()) {
-            Errors.addError(identToken.getLine(), 'e');
-            return;
+            // 运行库函数不加入用户符号表，但可以直接调用
+            if (name == "get_int") {
+                return {BType::INT, false, true};
+            }
+            if (name == "get_char") {
+                return {BType::CHAR, false, true};
+            }
+            if (name == "get_string") {
+                return {BType::CHAR, true, true};
+            }
+            if (name == "put_int" || name == "put_char"
+                || name == "put_str" || name == "put_string") {
+                return {BType::VOID, false, true};
+            }
+            // c类错误：未定义的名字
+            if (symbol == nullptr) {
+                Errors.addError(identToken.getLine(), 'c');
+            }
+            return {BType::INT, false, false};
         }
         auto funcSymbol = static_pointer_cast<FuncSymbol>(symbol);
+        ExprInfo result = {funcSymbol->getBType(), false, true};
 
         // fix：先分析实参，保证嵌套函数调用中的错误也能被检查
-        int paramCount = 0, expCount = funcSymbol->getParamCount();
         vector<ExprInfo> expTypes;
         for(auto & child : node.getChildren()) {
             if(child->getType() == NodeType::FUNC_R_PARAMS) {
                 for (auto & paramChild : child->getChildren()) {
                     if(paramChild->getType() == NodeType::EXP) {
-                        paramCount++;
-                        expTypes.push_back(getExpType(*paramChild));
+                        expTypes.push_back(visitExp(*paramChild));
                     }
                 }
             }
         }
 
         // d类错误：函数调用参数个数不匹配
-        if(expCount != paramCount) {
+        if (funcSymbol->getParamSymbols().size() != expTypes.size()) {
             Errors.addError(identToken.getLine(), 'd');
-            return;
+            return result;
         }
 
-        vector<shared_ptr<Symbol>> paramSymbols = funcSymbol->getParamSymbols();
+        const auto& paramSymbols = funcSymbol->getParamSymbols();
         for (int paramIndex = 0; paramIndex < expTypes.size(); paramIndex++) {
             ExprInfo expType = expTypes[paramIndex];
             if (!expType.is_valid) {
@@ -347,188 +681,41 @@ namespace midend {
                 Errors.addError(identToken.getLine(), 'e');
             }
         }
+        return result;
     }
 
-    // 解析语句
-    void SemAnalyser::visitStmt(Node& node) {
-        // 分类讨论stat类型
+    // 获取二元表达式类型
+    ExprInfo SemAnalyser::visitBinaryExp(Node& node) {
         if (node.getChildren().empty()) {
-            return;
+            return {BType::INT, false, false};
         }
-        Node& first = node.getChild(0);
+        ExprInfo result = visitExp(node.getChild(0));
 
-        // 赋值：检查LVal常量，类型是否匹配
-        if (first.getType() == NodeType::LVAL) {
-            ExprInfo leftType = getLValType(first);
-            ExprInfo rightType = getExpType(node.getChild(2));
-            auto leftSymbol = cur_scope->findSymbol(first.getChild(0).node2token().getWord());
+        // 关系、相等、逻辑表达式
+        bool logical = node.getType() == NodeType::REL_EXP 
+            || node.getType() == NodeType::EQ_EXP
+            || node.getType() == NodeType::LAND_EXP 
+            || node.getType() == NodeType::LOR_EXP;
             
-            // h类错误：不能改变常量的值
-            if (leftSymbol != nullptr && leftSymbol->isConst()) {
-                Errors.addError(first.getChild(0).node2token().getLine(), 'h');
+        // 连续匹配多个 op + 右端项
+        for (int i = 1; i < node.getChildren().size(); i += 2) {
+            if (i + 1 >= node.getChildren().size()) {
+                break;
             }
+            ExprInfo right = visitExp(node.getChild(static_cast<int>(i + 1)));
 
-            // e类错误：赋值语句左右类型不匹配
-            if (leftType.is_valid && rightType.is_valid && !isSameExpType(leftType, rightType)) {
-                Errors.addError(first.getChild(0).node2token().getLine(), 'e');
+            // e类错误：表达式运算类型不匹配
+            if (result.is_valid && right.is_valid
+                && (result.is_array || right.is_array || result.type != right.type)) {
+                Errors.addError(node.getChild(static_cast<int>(i)).node2token().getLine(), 'e');
+                result.is_valid = false;
             }
-            return;
+            if (logical) {
+                result.type = BType::INT;
+            }
+            result.is_array = false;
         }
-
-        // 关键字语句分类解析
-        if (first.getType() == NodeType::TOKEN_NODE) {
-            Token token = first.node2token();
-            // 解析if语句
-            if (token.getType() == TokenType::IFTK) {
-                getExpType(node.getChild(2));
-                analyze(node.getChild(4));
-                if (node.getChildren().size() > 5) {
-                    analyze(node.getChild(6));
-                }
-            }
-
-            // 解析while语句
-            else if (token.getType() == TokenType::WHILETK) {
-                getExpType(node.getChild(2));
-                loopDepth++;
-                analyze(node.getChild(4));
-                loopDepth--;
-            }
-
-            // 解析switch语句
-            else if (token.getType() == TokenType::SWITCHTK) {
-                ExprInfo switchType = getExpType(node.getChild(2));
-                // e类错误：switch表达式必须是int或char基本类型
-                if (switchType.is_valid
-                    && (switchType.is_array || switchType.type == BType::VOID)) {
-                    Errors.addError(getNodeLine(node.getChild(2)), 'e');
-                }
-                unordered_set<string> caseValues;
-                bool hasDefault = false;
-                switchDepth++;
-                for (auto & child : node.getChildren()) {
-                    if (child->getType() != NodeType::CASE_STMT) {
-                        continue;
-                    }
-                    Token caseToken = child->getChild(0).node2token();
-                    if (caseToken.getType() == TokenType::DEFAULTTK) {
-                        // n类错误：switch语句中default分支重复
-                        if (hasDefault) {   
-                            Errors.addError(caseToken.getLine(), 'n');
-                        }
-                        hasDefault = true;
-                    }
-                    else {
-                        Token numberToken = child->getChild(1).getChild(0).node2token();
-                        // n类错误：switch语句中case常量重复
-                        if (!caseValues.insert(numberToken.getWord()).second) {  
-                            Errors.addError(caseToken.getLine(), 'n');
-                        }
-                        BType numberType = numberToken.getType() == TokenType::CHARCON
-                            ? BType::CHAR : BType::INT;
-                        ExprInfo caseType = {numberType, false, true};
-
-                        // e类错误：switch表达式与case常量类型不匹配
-                        if (!isSameExpType(switchType, caseType)) {                            
-                            Errors.addError(numberToken.getLine(), 'e');
-                        }
-                    }
-                    analyze(*child);
-                }
-                switchDepth--;
-            }
-
-            // 解析break语句
-            else if (token.getType() == TokenType::BREAKTK) {
-                // m类错误：在非循环块中使用break语句
-                if (loopDepth == 0 && switchDepth == 0) { 
-                    Errors.addError(token.getLine(), 'm');
-                }
-            }
-
-            // 解析continue语句
-            else if (token.getType() == TokenType::CONTINUETK) {
-                // m类错误：在非循环块中使用continue语句
-                if (loopDepth == 0) {                
-                    Errors.addError(token.getLine(), 'm');
-                }
-            }
-
-            // 解析return语句
-            else if (token.getType() == TokenType::RETURNTK) {
-                // 读取返回值
-                bool hasExp = node.getChildren().size() > 2
-                    && node.getChild(1).getType() == NodeType::EXP;
-                
-                // f类错误：无返回值的函数存在不匹配的return语句
-                if (returnType == BType::VOID && hasExp) {    
-                    Errors.addError(token.getLine(), 'f');
-                }
-                else if (hasExp) {
-                    ExprInfo expType = getExpType(node.getChild(1));
-                    ExprInfo funcType = {returnType, false, true};
-                    // e类错误：函数返回值类型不匹配
-                    if (expType.is_valid && !isSameExpType(expType, funcType)) {   
-                        Errors.addError(token.getLine(), 'e');
-                    }
-                }
-
-                // e类错误：有返回值的函数return类型不匹配
-                else if (returnType != BType::VOID) {    
-                    Errors.addError(token.getLine(), 'e');
-                }
-            }
-
-            // 解析printf语句
-            else if (token.getType() == TokenType::PRINTFTK) {
-                vector<ExprInfo> formatTypes;
-                string format = node.getChild(2).node2token().getWord();
-
-                // 解析格式字符串
-                for (int i = 0; i + 1 < format.size(); i++) {
-                    if (format[i] == '%' && format[i + 1] == 'd') {
-                        formatTypes.push_back({BType::INT, false, true});
-                    }
-                    else if (format[i] == '%' && format[i + 1] == 'c') {
-                        formatTypes.push_back({BType::CHAR, false, true});
-                    }
-                    else if (format[i] == '%' && format[i + 1] == 's') {
-                        formatTypes.push_back({BType::CHAR, true, true});
-                    }
-                }
-                int expIndex = 0;
-                for (int i = 3; i < node.getChildren().size(); i++) {
-                    if (node.getChild(i).getType() != NodeType::EXP) {
-                        continue;
-                    }
-                    ExprInfo expType = getExpType(node.getChild(i));
-
-                    // e类错误：printf格式字符串与表达式类型不匹配
-                    if (expIndex < formatTypes.size() && expType.is_valid
-                        && !isSameExpType(expType, formatTypes[expIndex])) {   
-                        Errors.addError(getNodeLine(node.getChild(i)), 'e');
-                    }
-                    expIndex++;
-                }
-
-                // l类错误：printf格式字符串与表达式个数不匹配
-                if (expIndex != formatTypes.size()) {
-                    Errors.addError(token.getLine(), 'l');
-                }
-            }
-            else {
-                analyzeChildren(node);
-            }
-            return;
-        }
-
-        // 表达式语句或语句块
-        if (first.getType() == NodeType::BLOCK) {
-            analyze(first);
-        }
-        else if (first.getType() == NodeType::EXP) {
-            getExpType(first);
-        }
+        return result;
     }
 
     // 判断两个表达式的类型是否完全一致
@@ -577,179 +764,6 @@ namespace midend {
             }
         }
         return -1;
-    }
-
-    // 获取表达式类型
-    ExprInfo SemAnalyser::getExpType(Node& node) {
-        switch (node.getType()) {
-            case NodeType::EXP:        // Exp → AddExp
-            case NodeType::COND:       // Cond → LOrExp
-            case NodeType::CONST_EXP:  // ConstExp → AddExp
-                return node.getChildren().empty()
-                    ? ExprInfo{BType::INT, false, false}
-                    : getExpType(node.getChild(0));
-            case NodeType::LVAL:
-                return getLValType(node);
-            case NodeType::NUMBER: {
-                Token token = node.getChild(0).node2token();
-                return {token.getType() == TokenType::CHARCON ? BType::CHAR : BType::INT,
-                    false, true};
-            }
-            case NodeType::PRIMARY_EXP:
-                if (node.getChildren().empty()) {
-                    return {BType::INT, false, false};
-                }
-                if (node.getChildren().size() == 3) {
-                    return getExpType(node.getChild(1));
-                }
-                return getExpType(node.getChild(0));
-            case NodeType::UNARY_EXP:
-                return getUnaryExpType(node);
-            case NodeType::MUL_EXP:    // MulExp → UnaryExp { ('*'|'/'|'%') UnaryExp }
-            case NodeType::ADD_EXP:    // AddExp → MulExp { ('+'|'-') MulExp }
-            case NodeType::REL_EXP:    // RelExp → AddExp { ('<'|'>'|'<='|'>=') AddExp }
-            case NodeType::EQ_EXP:     // EqExp → RelExp { ('=='|'!=') RelExp }
-            case NodeType::LAND_EXP:   // LAndExp → EqExp { '&&' EqExp }
-            case NodeType::LOR_EXP:    // LOrExp → LAndExp { '||' LAndExp }
-                return getBinaryExpType(node);
-            default:
-                return node.getChildren().empty()
-                    ? ExprInfo{BType::INT, false, false}
-                    : getExpType(node.getChild(0));
-        }
-    }
-
-    // 获取左值表达式类型
-    // LVal → Ident [ '[' Exp ']' ]
-    ExprInfo SemAnalyser::getLValType(Node& node) {
-        Token identToken = node.getChild(0).node2token();
-        auto symbol = cur_scope->findSymbol(identToken.getWord());
-
-        // c类错误：未定义的名字
-        if (symbol == nullptr) {
-            Errors.addError(identToken.getLine(), 'c');
-            return {BType::INT, false, false};
-        }
-
-        // e类错误：不能将函数名作为变量或数组使用
-        if (symbol->isFunc()) {
-            Errors.addError(identToken.getLine(), 'e');
-            return {symbol->getBType(), false, false};
-        }
-
-        bool hasIndex = node.getChildren().size() > 1;
-
-        // e类错误：不能将非数组类型变量进行数组访问
-        if (hasIndex && !symbol->isArray()) {
-            Errors.addError(identToken.getLine(), 'e');
-            return {symbol->getBType(), false, false};
-        }
-        if (hasIndex) {
-            ExprInfo indexType = getExpType(node.getChild(2));
-            // e类错误：数组下标必须是int类型
-            if (indexType.is_valid && (indexType.type != BType::INT || indexType.is_array)) {
-                Errors.addError(identToken.getLine(), 'e');
-                return {symbol->getBType(), false, false};
-            }
-        }
-        return {symbol->getBType(), symbol->isArray() && !hasIndex, true};
-    }
-
-    // 获取一元表达式类型
-    ExprInfo SemAnalyser::getUnaryExpType(Node& node) {
-        // UnaryExp → PrimaryExp
-        if (node.getChildren().size() == 1) {
-            return getExpType(node.getChild(0));
-        }
-
-        // UnaryExp → Ident '(' [FuncRParams] ')'
-        if (isFuncCall(node)) {
-            visitFuncCall(node);
-            auto symbol = cur_scope->findSymbol(node.getChild(0).node2token().getWord());
-            if (symbol == nullptr || !symbol->isFunc()) {
-                string name = node.getChild(0).node2token().getWord();
-                if (name == "get_int") {
-                    return {BType::INT, false, true};
-                }
-                if (name == "get_char") {
-                    return {BType::CHAR, false, true};
-                }
-                if (name == "get_string") {
-                    return {BType::CHAR, true, true};
-                }
-                if (name == "put_int" || name == "put_char"
-                    || name == "put_str" || name == "put_string") {
-                    return {BType::VOID, false, true};
-                }
-                return {BType::INT, false, false};
-            }
-            return {symbol->getBType(), false, true};
-        }
-
-        // UnaryExp → UnaryOp UnaryExp
-        if (node.getChildren().size() == 2) {
-            ExprInfo expType = getExpType(node.getChild(1));
-
-            // e类错误：数组不能参与一元运算
-            if (expType.is_array) {
-                Errors.addError(getNodeLine(node.getChild(0)), 'e');
-                expType.is_valid = false;
-            }
-            if (node.getChild(0).getType() == NodeType::UNARY_OP
-                && node.getChild(0).getChild(0).node2token().getType() == TokenType::NOT) {
-                expType.type = BType::INT;
-            }
-            return expType;
-        }
-
-        // UnaryExp → BType '(' Exp ')'
-        if (node.getChildren().size() == 4
-            && node.getChild(1).getType() == NodeType::BTYPE) {
-            ExprInfo expType = getExpType(node.getChild(3));
-            // e类错误：显式类型转换的操作数必须是int或char基本类型
-            if (expType.is_valid && (expType.is_array || expType.type == BType::VOID)) {
-                Errors.addError(node.getChild(1).getChild(0).node2token().getLine(), 'e');
-                expType.is_valid = false;
-            }
-            return {node.getChild(1).getChild(0).node2token().getType() == TokenType::CHARTK
-                ? BType::CHAR : BType::INT, false, expType.is_valid};
-        }
-        
-        return {BType::INT, false, false};
-    }
-
-    // 获取二元表达式类型
-    ExprInfo SemAnalyser::getBinaryExpType(Node& node) {
-        if (node.getChildren().empty()) {
-            return {BType::INT, false, false};
-        }
-        ExprInfo result = getExpType(node.getChild(0));
-
-        // 关系、相等、逻辑表达式
-        bool logical = node.getType() == NodeType::REL_EXP 
-            || node.getType() == NodeType::EQ_EXP
-            || node.getType() == NodeType::LAND_EXP 
-            || node.getType() == NodeType::LOR_EXP;
-            
-        // 连续匹配多个 op + 右端项
-        for (int i = 1; i < node.getChildren().size(); i += 2) {
-            if (i + 1 >= node.getChildren().size()) {
-                break;
-            }
-            ExprInfo right = getExpType(node.getChild(static_cast<int>(i + 1)));
-
-            // e类错误：表达式运算类型不匹配
-            if (result.is_valid && right.is_valid
-                && (result.is_array || right.is_array || result.type != right.type)) {
-                Errors.addError(node.getChild(static_cast<int>(i)).node2token().getLine(), 'e');
-                result.is_valid = false;
-            }
-            if (logical) {
-                result.type = BType::INT;
-            }
-            result.is_array = false;
-        }
-        return result;
     }
 
     void SemAnalyser::output(ostream& os) const {

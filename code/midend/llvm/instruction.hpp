@@ -40,6 +40,8 @@ namespace midend {
 
     class BasicBlock;
     using BlockPtr = shared_ptr<midend::BasicBlock>;
+    class Function;
+    using FunctionPtr = shared_ptr<Function>;
 
     // Instruction类：表示LLVM IR中的指令
     class Instruction : public Value {
