@@ -40,7 +40,9 @@ namespace midend {
                                         opcode == Opcode::Mul ? "mul" : 
                                         opcode == Opcode::Sdiv ? "sdiv" :
                                         opcode == Opcode::Srem ? "srem" :
-                                        opcode == Opcode::Udiv ? "udiv" : "urem";
+                                        opcode == Opcode::Udiv ? "udiv" :
+                                        opcode == Opcode::Urem ? "urem" :
+                                        opcode == Opcode::And ? "and" : "or";
                 return ref() + " = " + operation + " " + type.toString() + " " +
                     operands[0]->ref() + ", " + operands[1]->ref();
             }
@@ -135,6 +137,16 @@ namespace midend {
                 result += "\n]";
                 return result;
             }
+            case Opcode::Phi: {
+                string result = ref() + " = phi " + type.toString() + " ";
+                for (size_t i = 0; i < operands.size(); i += 2) {
+                    if (i != 0) {
+                        result += ", ";
+                    }
+                    result += "[ " + operands[i]->ref() + ", " + operands[i + 1]->ref() + " ]";
+                }
+                return result;
+            }
         }
         throw std::runtime_error("Unsupported IR opcode");
     }
@@ -167,6 +179,15 @@ namespace midend {
     }
 
     // ------------- 构造指令工厂 ------------- 
+
+    // %result = phi <ty> [ <value>, <predecessor> ], ...
+    shared_ptr<Instruction> makePhi(string result, Type type) {
+        auto inst = make_shared<Instruction>();
+        inst->opcode = Opcode::Phi;
+        inst->name = result;
+        inst->type = type;
+        return inst;
+    }
 
     // %result = alloca <T>
     shared_ptr<Instruction> makeAlloca(string result, Type storageType) {

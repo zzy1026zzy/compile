@@ -35,6 +35,7 @@ namespace midend {
         Trunc,
         Gep,     //计算地址
         Switch,  // switch指令
+        Phi,
     };
 
     class BasicBlock;
@@ -113,4 +114,8 @@ namespace midend {
         ValuePtr value,
         BlockPtr defaultBlock,
         const vector<pair<ValuePtr, BlockPtr>>& cases);
+
+    // %result = phi <ty> [ <value>, <predecessor> ], ...
+    // operands 按 [value, predecessor] 两项一组保存。
+    shared_ptr<Instruction> makePhi(string result, Type type);
 }

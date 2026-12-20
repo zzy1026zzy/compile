@@ -6,12 +6,33 @@
 #include "midend/smeAnalyzer.hpp"
 #include "midend/irBuilder.hpp"
 #include "backend/codeGen/codeGen.hpp"
+#include "opt/irOptimizer.hpp"
+#include "opt/mipsOptimizer.hpp"
 #include "error.hpp"
 
 using namespace std;
 using namespace frontend;
 
-int main() {
+int main(int argc, char* argv[]) {
+    // 竞速平台不传参数，默认输出优化后的目标代码。
+    bool optimize = true;
+    bool dumpOpt = false;
+    for (int i = 1; i < argc; ++i) {
+        string option = argv[i];
+        if (option == "-O0") {
+            optimize = false;
+        } 
+        else if (option == "-O1") {
+            optimize = true;
+        } 
+        else if (option == "--dump-opt") {
+            dumpOpt = true;
+        } 
+        else {
+            cerr << "Usage: Compiler [-O0|-O1] [--dump-opt]\n";
+            return 1;
+        }
+    }
     // 输入, 用istreambuf_iterator迭代器构造字符串
     ifstream input("testfile.txt");
     if(!input) {
@@ -70,19 +91,44 @@ int main() {
         semAnalyser.output(symbolOutput);
     }
 
-    // 调用IRBuilder，完成LLVM IR生成
+    // 代码生成1：调用IRBuilder，完成LLVM IR生成
     midend::IRBuilder builder(semAnalyser.getAllScopes());
     builder.build(*ast);
 
-    std::ofstream irOutput("llvm_ir.txt");
-    irOutput << builder.getModule().toString();
+    // 代码生成2：调用CodeGenerator，完成MIPS汇编生成
+    auto& module = builder.getModule();
+    string baseIR = module.toString();
+    string baseMips;
+    if (!optimize || dumpOpt) {
+        backend::CodeGenerator codeGen;
+        codeGen.generate(module);
+        baseMips = codeGen.getModule().toString();
+    }
 
-    // 调用CodeGenerator，完成MIPS代码生成
-    backend::CodeGenerator codeGen;
-    codeGen.generate(builder.getModule());
+    string optimizedIR;
+    string optimizedMips;
+    if (optimize || dumpOpt) {
+        // 代码优化1：调用irOptimizer，完成LLVM IR优化
+        opt::optimizeIR(module);
+        optimizedIR = module.toString();
+        backend::CodeGenerator codeGen(true);
+        codeGen.generate(module);
 
-    std::ofstream mipsOutput("mips.txt");
-    mipsOutput << codeGen.getModule().toString();
+        // 代码优化2：调用mipsOptimizer，完成MIPS汇编优化
+        auto mipsModule = codeGen.getModule();
+        opt::optimizeMips(mipsModule);
+        optimizedMips = mipsModule.toString();
+    }
+
+    // 输出文件（优化版/非优化版）
+    ofstream("llvm_ir.txt") << (optimize ? optimizedIR : baseIR);
+    ofstream("mips.txt") << (optimize ? optimizedMips : baseMips);
+    if (dumpOpt) {
+        ofstream("llvm_ir_before.txt") << baseIR;
+        ofstream("llvm_ir_after.txt") << optimizedIR;
+        ofstream("mips_before.txt") << baseMips;
+        ofstream("mips_after.txt") << optimizedMips;
+    }
     
     return 0;
 }

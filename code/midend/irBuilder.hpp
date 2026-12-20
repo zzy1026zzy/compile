@@ -27,6 +27,7 @@ public:
         : allScope(allScopes) {};           // 构造函数，传入语义分析作用域
     void build(const frontend::Node& root); // 利用ast构建
     const Module& getModule() const;        // 读取module
+    Module& getModule();                    // 中端优化直接修改module
     
     // ------------生成LLVM IR的工具函数------------
     shared_ptr<Function> createFunc(const Node& node);

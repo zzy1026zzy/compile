@@ -11,12 +11,15 @@ namespace backend {
 
     class CodeGenerator {
     public:
-        CodeGenerator() = default;
+        explicit CodeGenerator(bool optimize = false) : optimize(optimize) {}
         void generate(const Module& llvmModule);
         const MipsModule& getModule() const;
 
     private:
         MipsModule mipsModule;
+        bool optimize;
+        const BasicBlock* curBlock = nullptr;
+        unsigned nextEdge = 0;
         
         void appendData(const string& line) {
             mipsModule.dataLines.push_back(line);
@@ -27,9 +30,25 @@ namespace backend {
         }
 
         void storeResult(const Instruction& inst,const string& reg, const FrameLayout& frame) {
+            // 查询这个指令结果被分配到寄存器
+            int assigned = frame.getRegister(inst);
+            if (assigned >= 0) {
+                const auto& destination = opt::registerName(assigned);
+
+                // 计算结果已经在目标寄存器中时，可以省略复制。
+                if (destination != reg) {
+                    appendText("move " + destination + ", " + reg);
+                }
+                return;
+            }
+
+            // 没有分配到寄存器时，将计算结果写入预留的栈槽
             int offset = frame.getResOffset(inst);
             appendText("sw " + reg + ", " + to_string(offset) + "($sp)");
         }
+        string resultRegister(const Instruction& inst, const string& fallback, const FrameLayout& frame);
+        string valueRegister(const Value& value, const string& scratch, const FrameLayout& frame);
+        string addressRegister(const Value& value, const string& scratch, const FrameLayout& frame);
 
 
         string blockLabel(const string& functionName, const Value& block) {
@@ -59,5 +78,7 @@ namespace backend {
                     const string& functionName);
         void mipsSwitch(const Instruction& inst, const FrameLayout& frame,
                         const string& functionName);
+        void emitPhiCopies(const BasicBlock& target, const FrameLayout& frame);
+        bool hasPhiCopies(const BasicBlock& target) const;
     };
 }

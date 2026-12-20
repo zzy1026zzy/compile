@@ -1,4 +1,6 @@
 #include "codeGen.hpp"
+#include "opt/mipsOptimizer.hpp"
+#include <memory>
 
 namespace backend {
 
@@ -63,7 +65,14 @@ namespace backend {
     }
 
     void CodeGenerator::mipsFunction(const Function& function) {
-        FrameLayout frame(function);
+        unique_ptr<opt::RegisterAllocation> allocation;
+
+        // 第一阶段：计算当前函数的寄存器分配方案
+        if (optimize) {
+            allocation = make_unique<opt::RegisterAllocation>(function);
+        }
+        // 第二阶段：计算当前函数的栈帧布局
+        FrameLayout frame(function, allocation.get());
         bool isMain = (function.name == "main");
 
         // 函数：frameSize()计算栈帧大小, 在函数入口处一次性调整栈指针
@@ -74,13 +83,17 @@ namespace backend {
         }
 
         // 函数：$ra保存返回地址
-        if(!isMain) {
+        if(frame.savesReturnAddress()) {
             appendText
             ("    sw $ra, " + to_string(frame.getRaOffset()) + "($sp)");
+        }
+        for (const auto& [reg, offset] : frame.getSavedRegisters()) {
+            appendText("sw " + opt::registerName(reg) + ", " + to_string(offset) + "($sp)");
         }
         
         // 遍历函数的基本块和指令
         for (const auto& block : function.basicBlocks) {
+            curBlock = block.get();
             appendText(blockLabel(function.name, *block) + ":");
             for (const auto& inst : block->instructions) {
                 mipsInstruction(*inst, function.name, frame, isMain);
@@ -92,6 +105,7 @@ namespace backend {
         const FrameLayout& frame, bool isMain) {
         switch (inst.opcode) {
             case Opcode::Alloca:
+            case Opcode::Phi:
                 break;
 
             case Opcode::Ret: {
@@ -100,7 +114,12 @@ namespace backend {
                     if(!inst.operands.empty()) {
                         loadValue(*inst.operands[0], "$v0", frame);
                     }
-                    appendText("    lw $ra, " + to_string(frame.getRaOffset()) + "($sp)");
+                    if (frame.savesReturnAddress()) {
+                        appendText("    lw $ra, " + to_string(frame.getRaOffset()) + "($sp)");
+                    }
+                    for (const auto& [reg, offset] : frame.getSavedRegisters()) {
+                        appendText("lw " + opt::registerName(reg) + ", " + to_string(offset) + "($sp)");
+                    }
                 }
                 // $sp恢复栈指针
                 if (frame.frameSize() > 0) {
@@ -150,7 +169,9 @@ namespace backend {
                 mipsGep(inst, frame);
                 break;
             case Opcode::Icmp:
-                mipsIcmp(inst, frame);
+                if (!frame.usesBranchComparison(inst)) {
+                    mipsIcmp(inst, frame);
+                }
                 break;
             case Opcode::Br:
                 mipsBr(inst, frame, functionName);
@@ -161,8 +182,55 @@ namespace backend {
         }
     }
 
+    // resultRegister：负责根据指令找到对应的物理寄存器
+    string CodeGenerator::resultRegister(const Instruction& inst, const string& fallback, const FrameLayout& frame) {
+        int reg = frame.getRegister(inst);
+        return reg < 0 ? fallback : opt::registerName(reg);
+    }
+
+    // valueRegister：获取操作数所在的寄存器，必要时从内存加载
+    string CodeGenerator::valueRegister(const Value& value, const string& scratch, const FrameLayout& frame) {
+        // 查询这个 Value 是否已经分配到物理寄存器。
+        int reg = frame.getRegister(value);
+        if (reg >= 0) {
+            return opt::registerName(reg);
+        }
+
+        // 常量 0 直接用 $zero 寄存器。
+        if (optimize) {
+            auto constant = dynamic_cast<const ConstantInt*>(&value);
+            if (constant && constant->value == 0) {
+                return "$zero";
+            }
+        }
+
+        // 没有分配寄存器时，将值加载到指定的临时寄存器中
+        loadValue(value, scratch, frame);
+        return scratch;
+    }
+
+    // addressRegister：负责根据 Value 找到对应的地址寄存器
+    string CodeGenerator::addressRegister(const Value& value, const string& scratch, const FrameLayout& frame) {
+        int reg = frame.getRegister(value);
+        if (reg >= 0) {
+            return opt::registerName(reg);
+        }
+        loadAddress(value, scratch, frame);
+        return scratch;
+    }
+
     void CodeGenerator::loadValue(const Value& value, const string& reg,
                               const FrameLayout& frame) {
+        // 优化：值已经在某个物理寄存器中。
+        int assigned = frame.getRegister(value);
+        if (assigned >= 0) {
+            const auto& source = opt::registerName(assigned);
+            if (source != reg) {
+                appendText("move " + reg + ", " + source);
+            }
+            return;
+        }
+
         // 1. 整数常量：直接用 li 把数字放进寄存器
         const ConstantInt* constant = dynamic_cast<const ConstantInt*>(&value);
         if (constant != nullptr) {
@@ -213,79 +281,97 @@ namespace backend {
 
     void CodeGenerator::mipsLoad(const Instruction& inst, const FrameLayout& frame) {
         // load: [地址, 目标寄存器]。
-        loadAddress(*inst.operands[0], "$t1", frame);
-
-        if(inst.type.kind == Kind::Char) {
-            appendText("lbu $t0, 0($t1)");
-        } 
-        else {
-            appendText("lw $t0, 0($t1)");
+        auto destination = resultRegister(inst, "$t0", frame);
+        string operation = inst.type.kind == Kind::Char ? "lbu " : "lw ";
+        if (optimize) {
+            auto address = dynamic_cast<const Instruction*>(inst.operands[0].get());
+            if (address && address->opcode == Opcode::Alloca) {
+                appendText(operation + destination + ", " + to_string(frame.getObjOffset(*address)) + "($sp)");
+                storeResult(inst, destination, frame);
+                return;
+            }
         }
-
-        // 将load的结果存储在栈上
-        int offset = frame.getResOffset(inst);
-        appendText("sw $t0, " + to_string(offset) + "($sp)");
+        auto address = addressRegister(*inst.operands[0], "$t1", frame);
+        appendText(operation + destination + ", 0(" + address + ")");
+        storeResult(inst, destination, frame);
     }
 
     void CodeGenerator::mipsStore(const Instruction& inst, const FrameLayout& frame) {
         // Store: [值, 地址]。
-        loadValue(*inst.operands[0], "$t0", frame);
-        loadAddress(*inst.operands[1], "$t1", frame);
-
-        if(inst.type.kind == Kind::Char) {
-            appendText("sb $t0, 0($t1)");
-        } 
-        else {
-            appendText("sw $t0, 0($t1)");
+        auto source = valueRegister(*inst.operands[0], "$t0", frame);
+        string operation = inst.type.kind == Kind::Char ? "sb " : "sw ";
+        if (optimize) {
+            auto address = dynamic_cast<const Instruction*>(inst.operands[1].get());
+            if (address && address->opcode == Opcode::Alloca) {
+                appendText(operation + source + ", " + to_string(frame.getObjOffset(*address)) + "($sp)");
+                return;
+            }
         }
+        auto address = addressRegister(*inst.operands[1], "$t1", frame);
+        appendText(operation + source + ", 0(" + address + ")");
     }
 
     void CodeGenerator::mipsCompute(const Instruction& inst, const FrameLayout& frame) {
         // 计算指令: [操作数1, 操作数2]。
-        loadValue(*inst.operands[0], "$t0", frame);
-        loadValue(*inst.operands[1], "$t1", frame);
+        auto lhs = valueRegister(*inst.operands[0], "$t0", frame);
+        if (optimize) {
+            // 优化：尝试使用更高效的指令序列。
+            auto lines = opt::lowerConstantArithmetic(inst, lhs);
 
-        string op;
+            if (!lines.empty()) {
+                for (const auto& line : lines) {
+                    appendText(line);
+                }
+                if (inst.type.kind == Kind::Char) {
+                    appendText("andi $t2, $t2, 0xFF");
+                }
+                storeResult(inst, "$t2", frame);
+                return;
+            }
+        }
+
+        auto rhs = valueRegister(*inst.operands[1], "$t1", frame);
+        auto destination = resultRegister(inst, "$t2", frame);
+
+        string operation;
         switch (inst.opcode) {
             // fix: LLVM 的普通 add/sub 保留低 32 位，避免 MIPS 有符号溢出异常。
             case Opcode::Add: 
-                appendText("addu $t2, $t0, $t1");
+                operation = "addu";
                 break;
             case Opcode::Sub:
-                appendText("subu $t2, $t0, $t1");
+                operation = "subu";
                 break;
             case Opcode::Mul:
-                appendText("mul $t2, $t0, $t1");
+                operation = "mul";
                 break;
-            case Opcode::Sdiv:
-                appendText("div $t0, $t1");
-                appendText("mflo $t2");
+            case Opcode::Sdiv: case Opcode::Srem:
+            case Opcode::Udiv: case Opcode::Urem: {
+                bool sign = inst.opcode == Opcode::Sdiv || inst.opcode == Opcode::Srem;
+                bool remainder = inst.opcode == Opcode::Srem || inst.opcode == Opcode::Urem;
+                appendText(string(sign ? "div " : "divu ") + lhs + ", " + rhs);
+                appendText(string(remainder ? "mfhi " : "mflo ") + destination);
                 break;
-            case Opcode::Srem:
-                appendText("div $t0, $t1");
-                appendText("mfhi $t2");
-                break;
-            case Opcode::Udiv:
-                appendText("divu $t0, $t1");
-                appendText("mflo $t2");
-                break;
-            case Opcode::Urem:
-                appendText("divu $t0, $t1");
-                appendText("mfhi $t2");
-                break;
+            }
             case Opcode::And:
-                appendText("and $t2, $t0, $t1");
+                operation = "and";
                 break;
             case Opcode::Or:
-                appendText("or $t2, $t0, $t1");
+                operation = "or";
                 break;
+            default:
+                break;
+        }
+
+        if (!operation.empty()) {
+            appendText(operation + " " + destination + ", " + lhs + ", " + rhs);
         }
 
         // 计算结果是char类型，截断为8位
         if(inst.type.kind == Kind::Char) {
-            appendText("andi $t2, $t2, 0xFF");
+            appendText("andi " + destination + ", " + destination + ", 0xFF");
         }
-        storeResult(inst, "$t2", frame);
+        storeResult(inst, destination, frame);
     }
 
     void CodeGenerator::mipsCall(const Instruction& inst, const FrameLayout& frame) {
@@ -339,8 +425,8 @@ namespace backend {
 
         // 函数调用入口：传递参数
         for(int i = 1; i < inst.operands.size(); ++i) {
-            loadValue(*inst.operands[i], "$t0", frame);
-            appendText("sw $t0, " + to_string(4 * (i - 1)) + "($sp)");
+            auto source = valueRegister(*inst.operands[i], "$t0", frame);
+            appendText("sw " + source + ", " + to_string(4 * (i - 1)) + "($sp)");
         }
         appendText("jal " + funcName);
         appendText("nop"); 
@@ -353,14 +439,20 @@ namespace backend {
 
     void CodeGenerator::mipsCast(const Instruction& inst, const FrameLayout& frame) {
         // 扩展或截断指令: [操作数]
-        loadValue(*inst.operands[0], "$t0", frame);
+        auto source = valueRegister(*inst.operands[0], "$t0", frame);
+        if (optimize && inst.opcode == Opcode::Zext) {
+            // char 和 bool 的生成点已经将值限制在各自的位宽内。
+            storeResult(inst, source, frame);
+            return;
+        }
 
         int mask = 255; // 0xFF
         if (inst.opcode == Opcode::Zext && inst.operands[0]->type.kind == Kind::Bool) {
             mask = 1; // 0x01
         } 
-        appendText("andi $t1, $t0, " + to_string(mask));
-        storeResult(inst, "$t1", frame);
+        auto destination = resultRegister(inst, "$t1", frame);
+        appendText("andi " + destination + ", " + source + ", " + to_string(mask));
+        storeResult(inst, destination, frame);
     }
 
     void CodeGenerator::mipsGep(const Instruction& inst, const FrameLayout& frame) {
@@ -369,20 +461,39 @@ namespace backend {
         const Value& index = *inst.operands.back();
 
         loadAddress(base, "$t0", frame);
-        loadValue(index, "$t1", frame);
+        auto destination = resultRegister(inst, "$t2", frame);
+        if (optimize) {
+            if (auto constant = dynamic_cast<const ConstantInt*>(&index)) {
+                long long offset = constant->value;
+                if (inst.type.kind == Kind::IntPtr) {
+                    offset *= 4;
+                }
+                if (offset >= -32768 && offset <= 32767) {
+                    if (offset == 0) {
+                        storeResult(inst, "$t0", frame);
+                    } else {
+                        appendText("addiu " + destination + ", $t0, " + to_string(offset));
+                        storeResult(inst, destination, frame);
+                    }
+                    return;
+                }
+            }
+        }
+        auto indexReg = valueRegister(index, "$t1", frame);
 
         // 计算数组元素的字节偏移量
         if (inst.type.kind == Kind::IntPtr) {
-            appendText("sll $t1, $t1, 2"); // int类型每个元素占4字节
+            appendText("sll $t1, " + indexReg + ", 2"); // int类型每个元素占4字节
+            indexReg = "$t1";
         }
-        appendText("addu $t2, $t0, $t1");
-        storeResult(inst, "$t2", frame);
+        appendText("addu " + destination + ", $t0, " + indexReg);
+        storeResult(inst, destination, frame);
     }
 
     void CodeGenerator::mipsIcmp(const Instruction& inst, const FrameLayout& frame) {
         // icmp: [操作数1, 操作数2]。
-        loadValue(*inst.operands[0], "$t0", frame);
-        loadValue(*inst.operands[1], "$t1", frame);
+        auto lhs = valueRegister(*inst.operands[0], "$t0", frame);
+        auto rhs = valueRegister(*inst.operands[1], "$t1", frame);
 
         string cond = inst.cond;
         string setInstr;
@@ -408,50 +519,133 @@ namespace backend {
             setInstr = "sgeu";
         }
 
-        appendText(setInstr + " $t2, $t0, $t1");
-        storeResult(inst, "$t2", frame);
+        auto destination = resultRegister(inst, "$t2", frame);
+        appendText(setInstr + " " + destination + ", " + lhs + ", " + rhs);
+        storeResult(inst, destination, frame);
+    }
+
+    bool CodeGenerator::hasPhiCopies(const BasicBlock& target) const {
+        return optimize && !target.instructions.empty() && target.instructions.front()->opcode == Opcode::Phi;
+    }
+
+    void CodeGenerator::emitPhiCopies(const BasicBlock& target, const FrameLayout& frame) {
+        if (!hasPhiCopies(target)) {
+            return;
+        }
+        auto location = [&](const Value& value) -> string {
+            auto inst = dynamic_cast<const Instruction*>(&value);
+            if (!inst) {
+                return "";
+            }
+            int assigned = frame.getRegister(value);
+            if (assigned >= 0) {
+                return opt::registerName(assigned);
+            }
+            return to_string(frame.getResOffset(*inst)) + "($sp)";
+        };
+
+        vector<opt::PhiCopy> copies;
+        for (const auto& phi : target.instructions) {
+            if (phi->opcode != Opcode::Phi) {
+                break;
+            }
+            for (size_t i = 0; i < phi->operands.size(); i += 2) {
+                // 只选取从当前前驱块进入 target 时对应的 Phi 输入
+                if (phi->operands[i + 1].get() == curBlock) {
+                    string from = location(*phi->operands[i]);
+                    string to = location(*phi);
+                    if (from != to) {
+                        copies.push_back({phi.get(), phi->operands[i].get(), to, from});
+                    }
+                    break;
+                }
+            }
+        }
+
+        for (const auto& move : opt::schedulePhiCopies(std::move(copies))) {
+            if (!move.destination) {
+                loadValue(*move.source, "$t2", frame);
+                continue;
+            }
+            auto source = move.source ? valueRegister(*move.source, "$t0", frame) : "$t2";
+            storeResult(*move.destination, source, frame);
+        }
     }
 
     void CodeGenerator::mipsBr(const Instruction& inst, const FrameLayout& frame, const string& functionName) {
         //只有一个操作数时，它是目标块
         if (inst.operands.size() == 1) {
-            const Value& target = *inst.operands[0];
+            const auto& target = static_cast<const BasicBlock&>(*inst.operands[0]);
+            emitPhiCopies(target, frame);
             appendText("j " + blockLabel(functionName, target));
             appendText("nop");
         }
         // 三个操作数时是 [条件, 真目标, 假目标]
         else if (inst.operands.size() == 3) {
             const Value& cond = *inst.operands[0];
-            const Value& trueTarget = *inst.operands[1];
-            const Value& falseTarget = *inst.operands[2];
+            const auto& trueTarget = static_cast<const BasicBlock&>(*inst.operands[1]);
+            const auto& falseTarget = static_cast<const BasicBlock&>(*inst.operands[2]);
 
-            loadValue(cond, "$t0", frame);
-            appendText("bne $t0, $zero, " + blockLabel(functionName, trueTarget));
+            string trueLabel = blockLabel(functionName, trueTarget);
+            string edgeLabel = trueLabel;
+            if (hasPhiCopies(trueTarget)) {
+                edgeLabel = "__opt.edge." + to_string(nextEdge++);
+            }
+            auto compare = dynamic_cast<const Instruction*>(&cond);
+            if (compare && frame.usesBranchComparison(*compare)) {
+                auto lhs = valueRegister(*compare->operands[0], "$t0", frame);
+                auto rhs = valueRegister(*compare->operands[1], "$t1", frame);
+                string operation = compare->cond == "eq" ? "beq " : "bne ";
+                appendText(operation + lhs + ", " + rhs + ", " + edgeLabel);
+            } else {
+                auto reg = valueRegister(cond, "$t0", frame);
+                appendText("bne " + reg + ", $zero, " + edgeLabel);
+            }
             appendText("nop");
+            emitPhiCopies(falseTarget, frame);
             appendText("j " + blockLabel(functionName, falseTarget));
             appendText("nop");
+            if (edgeLabel != trueLabel) {
+                appendText(edgeLabel + ":");
+                emitPhiCopies(trueTarget, frame);
+                appendText("j " + trueLabel);
+                appendText("nop");
+            }
         }
     }
 
     void CodeGenerator::mipsSwitch(const Instruction& inst, const FrameLayout& frame, const string& functionName) {
         // switch: [条件, 默认目标, case1值, case1目标, case2值, case2目标, ...]
         const Value& cond = *inst.operands[0];
-        const Value& defaultTarget = *inst.operands[1];
+        const auto& defaultTarget = static_cast<const BasicBlock&>(*inst.operands[1]);
 
-        loadValue(cond, "$t0", frame);
+        auto reg = valueRegister(cond, "$t0", frame);
+        vector<pair<string, const BasicBlock*>> edges;
 
         // 遍历case值和目标
         for (int i = 2; i < inst.operands.size(); i += 2) {
             const Value& caseValue = *inst.operands[i];
-            const Value& caseTarget = *inst.operands[i + 1];
+            const auto& caseTarget = static_cast<const BasicBlock&>(*inst.operands[i + 1]);
 
-            loadValue(caseValue, "$t1", frame);
-            appendText("beq $t0, $t1, " + blockLabel(functionName, caseTarget));
+            auto caseReg = valueRegister(caseValue, "$t1", frame);
+            string label = blockLabel(functionName, caseTarget);
+            if (hasPhiCopies(caseTarget)) {
+                label = "__opt.edge." + to_string(nextEdge++);
+                edges.emplace_back(label, &caseTarget);
+            }
+            appendText("beq " + reg + ", " + caseReg + ", " + label);
             appendText("nop");
         }
 
         // 如果没有匹配的case，跳转到默认目标
+        emitPhiCopies(defaultTarget, frame);
         appendText("j " + blockLabel(functionName, defaultTarget));
         appendText("nop");
+        for (const auto& [label, target] : edges) {
+            appendText(label + ":");
+            emitPhiCopies(*target, frame);
+            appendText("j " + blockLabel(functionName, *target));
+            appendText("nop");
+        }
     }
 }

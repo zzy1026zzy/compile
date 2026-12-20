@@ -68,6 +68,10 @@ namespace midend {
         return module;
     }
 
+    Module& IRBuilder::getModule() {
+        return module;
+    }
+
     // ------------生成LLVM IR的工具函数------------
 
     // FuncDef → FuncType Ident '(' [FuncFParams] ')' Block

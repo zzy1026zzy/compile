@@ -22,6 +22,10 @@ add_executable(Compiler
     midend/llvm/instruction.cpp
     midend/llvm/module.cpp
     backend/codeGen/codeGen.cpp
+    opt/controlFlow.cpp
+    opt/irOptimizer.cpp
+    opt/registerAllocation.cpp
+    opt/mipsOptimizer.cpp
 )
 
 target_include_directories(Compiler PRIVATE
