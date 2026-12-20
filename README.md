@@ -9,6 +9,8 @@ cd code
 cmake -B build -S . -G Ninja
 cmake --build build
 & '.\build\Compiler.exe'
+# 优化前后的版本
+& '.\build\Compiler.exe' --dump-opt
 ```
 
 ### 编译器输出
