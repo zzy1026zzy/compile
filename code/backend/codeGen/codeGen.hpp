@@ -19,6 +19,7 @@ namespace backend {
         MipsModule mipsModule;
         bool optimize;
         const BasicBlock* curBlock = nullptr;
+        const BasicBlock* nextBlock = nullptr; // 汇编中紧邻的下一个基本块
         unsigned nextEdge = 0;
         
         void appendData(const string& line) {

@@ -1,4 +1,6 @@
 #include "mipsOptimizer.hpp"
+#include "controlFlow.hpp"
+#include <algorithm>
 #include <cstdint>
 #include <unordered_map>
 
@@ -50,6 +52,36 @@ namespace opt {
         }
     }
 
+    vector<BlockPtr> layoutLoopBlocks(const Function& function) {
+        ControlFlow flow(function);
+        flow.buildDominators();
+        auto blocks = function.basicBlocks;
+
+        // 仅调整连续排列的简单循环：循环头、循环体、回边块、出口。
+        for (int header = static_cast<int>(blocks.size()) - 1; header > 0; --header) {
+            if (flow.predecessors[header].size() != 2 ||
+                blocks[header]->instructions.empty()) {
+                continue;
+            }
+            const auto& branch = *blocks[header]->instructions.back();
+            if (branch.opcode != Opcode::Br || branch.operands.size() != 3) {
+                continue;
+            }
+
+            int body = flow.indices.at(static_cast<const BasicBlock*>(branch.operands[1].get()));
+            int exit = flow.indices.at(static_cast<const BasicBlock*>(branch.operands[2].get()));
+            int tail = exit - 1;
+            if (body != header + 1 || tail < body || !flow.dominates(header, tail) ||
+                flow.successors[tail].size() != 1 || flow.successors[tail].front() != header) {
+                continue;
+            }
+
+            // 只改汇编输出顺序。首次进入仍跳到循环头，回边完成 Phi 复制后自然落入循环头。
+            rotate(blocks.begin() + header, blocks.begin() + body, blocks.begin() + exit);
+        }
+        return blocks;
+    }
+
     vector<PhiMove> schedulePhiCopies(vector<PhiCopy> copies) {
         vector<PhiMove> moves;
         unordered_map<string, size_t> readers;
@@ -90,7 +122,8 @@ namespace opt {
         return moves;
     }
 
-    vector<string> lowerConstantArithmetic(const Instruction& inst, const string& lhs) {
+    vector<string> lowerConstantArithmetic(const Instruction& inst, const string& lhs,
+                                           const string& destination) {
         auto rhs = dynamic_cast<const ConstantInt*>(inst.operands[1].get());
         if (!rhs) {
             return {};
@@ -105,12 +138,12 @@ namespace opt {
         if ((inst.opcode == Opcode::Add || inst.opcode == Opcode::Sub) &&
             value >= -32767 && value <= 32767) {
             int immediate = inst.opcode == Opcode::Add ? value : -value;
-            return {"addiu $t2, " + lhs + ", " + to_string(immediate)};
+            return {"addiu " + destination + ", " + lhs + ", " + to_string(immediate)};
         }
 
         // 优化：如果是乘法或除法，且右操作数是 2 的幂次方，可以使用移位指令。
         if (inst.opcode == Opcode::Mul && value > 0 && isPowerOfTwo(value)) {
-            return {"sll $t2, " + lhs + ", " + to_string(logTwo(value))};
+            return {"sll " + destination + ", " + lhs + ", " + to_string(logTwo(value))};
         }
         if (!divide || value <= 1) {
             return {};

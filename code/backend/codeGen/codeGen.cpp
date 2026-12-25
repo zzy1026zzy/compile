@@ -91,8 +91,11 @@ namespace backend {
             appendText("sw " + opt::registerName(reg) + ", " + to_string(offset) + "($sp)");
         }
         
-        // 遍历函数的基本块和指令
-        for (const auto& block : function.basicBlocks) {
+        // 第三阶段：按汇编布局逐块生成指令，当前块仍用于匹配 Phi 前驱。
+        auto blocks = optimize ? opt::layoutLoopBlocks(function) : function.basicBlocks;
+        for (size_t i = 0; i < blocks.size(); ++i) {
+            const auto& block = blocks[i];
+            nextBlock = i + 1 < blocks.size() ? blocks[i + 1].get() : nullptr;
             curBlock = block.get();
             appendText(blockLabel(function.name, *block) + ":");
             for (const auto& inst : block->instructions) {
@@ -316,16 +319,21 @@ namespace backend {
         auto lhs = valueRegister(*inst.operands[0], "$t0", frame);
         if (optimize) {
             // 优化：尝试使用更高效的指令序列。
-            auto lines = opt::lowerConstantArithmetic(inst, lhs);
+            // 除法和取模的多条指令可能再次读取 lhs，避免提前覆盖原值。
+            string target = "$t2";
+            if (inst.opcode == Opcode::Add || inst.opcode == Opcode::Sub || inst.opcode == Opcode::Mul) {
+                target = resultRegister(inst, "$t2", frame);
+            }
+            auto lines = opt::lowerConstantArithmetic(inst, lhs, target);
 
             if (!lines.empty()) {
                 for (const auto& line : lines) {
                     appendText(line);
                 }
                 if (inst.type.kind == Kind::Char) {
-                    appendText("andi $t2, $t2, 0xFF");
+                    appendText("andi " + target + ", " + target + ", 0xFF");
                 }
-                storeResult(inst, "$t2", frame);
+                storeResult(inst, target, frame);
                 return;
             }
         }
@@ -586,29 +594,37 @@ namespace backend {
             const auto& trueTarget = static_cast<const BasicBlock&>(*inst.operands[1]);
             const auto& falseTarget = static_cast<const BasicBlock&>(*inst.operands[2]);
 
-            string trueLabel = blockLabel(functionName, trueTarget);
-            string edgeLabel = trueLabel;
-            if (hasPhiCopies(trueTarget)) {
+            // 真分支紧邻当前块时，反转条件，让真分支顺序执行。
+            // 跳转边若需要 Phi 复制，保留原来的独立边块，避免顺序路径误入。
+            bool invert = optimize && nextBlock == &trueTarget && !hasPhiCopies(falseTarget);
+            const auto& branchTarget = invert ? falseTarget : trueTarget;
+            const auto& fallthrough = invert ? trueTarget : falseTarget;
+
+            string targetLabel = blockLabel(functionName, branchTarget);
+            string edgeLabel = targetLabel;
+            if (hasPhiCopies(branchTarget)) {
                 edgeLabel = "__opt.edge." + to_string(nextEdge++);
             }
             auto compare = dynamic_cast<const Instruction*>(&cond);
             if (compare && frame.usesBranchComparison(*compare)) {
                 auto lhs = valueRegister(*compare->operands[0], "$t0", frame);
                 auto rhs = valueRegister(*compare->operands[1], "$t1", frame);
-                string operation = compare->cond == "eq" ? "beq " : "bne ";
+                bool equal = compare->cond == "eq";
+                string operation = equal != invert ? "beq " : "bne ";
                 appendText(operation + lhs + ", " + rhs + ", " + edgeLabel);
             } else {
                 auto reg = valueRegister(cond, "$t0", frame);
-                appendText("bne " + reg + ", $zero, " + edgeLabel);
+                string operation = invert ? "beq " : "bne ";
+                appendText(operation + reg + ", $zero, " + edgeLabel);
             }
             appendText("nop");
-            emitPhiCopies(falseTarget, frame);
-            appendText("j " + blockLabel(functionName, falseTarget));
+            emitPhiCopies(fallthrough, frame);
+            appendText("j " + blockLabel(functionName, fallthrough));
             appendText("nop");
-            if (edgeLabel != trueLabel) {
+            if (edgeLabel != targetLabel) {
                 appendText(edgeLabel + ":");
-                emitPhiCopies(trueTarget, frame);
-                appendText("j " + trueLabel);
+                emitPhiCopies(branchTarget, frame);
+                appendText("j " + targetLabel);
                 appendText("nop");
             }
         }

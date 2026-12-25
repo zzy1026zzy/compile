@@ -4,6 +4,9 @@
 #include "midend/llvm/instruction.hpp"
 
 namespace opt {
+    // 只调整基本块输出顺序，保留原 IR 的控制流和 Phi 入边。
+    std::vector<midend::BlockPtr> layoutLoopBlocks(const midend::Function& function);
+
     struct PhiCopy {
         const midend::Instruction* destination;
         const midend::Value* source;
@@ -19,8 +22,8 @@ namespace opt {
 
     std::vector<PhiMove> schedulePhiCopies(std::vector<PhiCopy> copies);
 
-    // 输入已装入 lhs，结果写入 $t2。仅使用 $t0-$t2 作为临时寄存器。
+    // 常量加减、移位直接写入目标寄存器，除法和取模仍使用 $t2 暂存。
     std::vector<std::string> lowerConstantArithmetic(const midend::Instruction& inst,
-                                                     const std::string& lhs);
+                                                     const std::string& lhs, const std::string& destination);
     void optimizeMips(backend::MipsModule& module);
 }
