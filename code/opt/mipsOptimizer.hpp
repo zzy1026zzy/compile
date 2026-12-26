@@ -1,6 +1,6 @@
 #pragma once
 
-#include "backend/ir/mipsModule.hpp"
+#include "backend/mipsModule.hpp"
 #include "midend/llvm/instruction.hpp"
 
 namespace opt {

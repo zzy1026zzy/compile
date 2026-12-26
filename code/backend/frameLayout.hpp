@@ -1,5 +1,5 @@
 #pragma once
-#include "backend/ir/mipsModule.hpp"
+#include "backend/mipsModule.hpp"
 #include "midend/llvm/module.hpp"
 #include "opt/registerAllocation.hpp"
 #include <unordered_map>

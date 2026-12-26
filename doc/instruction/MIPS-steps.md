@@ -2,7 +2,7 @@
 
 按 [MIPS-2026 指导书](doc/instruction/MIPS-2026.md) 阅读。下面分 **6 次提交**：每次只补本节功能，用给出的程序验收后再进入下一节。前一节的用例可以继续用于回归。
 
-**当前起点**：[MipsModule](code/backend/ir/mipsModule.hpp) 已经能拼出 `.data` 和 `.text`，[CodeGenerator](code/backend/codeGen/codeGen.cpp) 已经开始遍历全局变量、函数和指令，[FrameLayout](code/backend/codeGen/frameLayout.hpp) 已经区分局部对象与指令结果，并按 8 字节对齐。沿用这三个模块。第一版把临时结果放在固定栈槽里，使用少量 `$t` 寄存器计算，暂缓 `phi`、寄存器分配和优化 pass。
+**当前起点**：[MipsModule](../../code/backend/mipsModule.hpp) 已经能拼出 `.data` 和 `.text`，[CodeGenerator](../../code/backend/codeGen.cpp) 已经开始遍历全局变量、函数和指令，[FrameLayout](../../code/backend/frameLayout.hpp) 已经区分局部对象与指令结果，并按 8 字节对齐。沿用这三个模块。第一版把临时结果放在固定栈槽里，使用少量 `$t` 寄存器计算，暂缓 `phi`、寄存器分配和优化 pass。
 
 **每次怎么测**：把本节用例放入运行目录的 `testfile.txt`，运行编译器生成 `mips.txt`，再用课程版 `mars-2026-BUAA.jar` 汇编运行。需要输入时，把输入交给 MARS 中运行的程序。遇到输出不对，先对照 `llvm_ir.txt`，再找对应的汇编。可以在生成的汇编里用 `#` 标出对应的 IR 指令。
 
@@ -10,7 +10,7 @@
 
 **读指导书：** 第一节「MIPS 快速回顾」，先看 `.data`、`.text` 和寄存器用途。
 
-- [main.cpp](../../code/main.cpp) 调用 `generate()` 并写 `mips.txt`，包含 `codeGen.hpp`；[CMakeLists.txt](../../code/CMakeLists.txt) 负责单独编译 `backend/codeGen/codeGen.cpp`。
+- [main.cpp](../../code/main.cpp) 调用 `generate()` 并写 `mips.txt`，包含 `codeGen.hpp`；[CMakeLists.txt](../../code/CMakeLists.txt) 负责单独编译 `backend/codeGen.cpp`。
 - 这一阶段只需生成 `main` 标签，并将 `Ret` 翻译为 syscall 10。
 
 **验收（已通过）：** 将 `int main() { return 0; }` 放入 `testfile.txt`，确认生成的 `mips.txt` 内容如下：

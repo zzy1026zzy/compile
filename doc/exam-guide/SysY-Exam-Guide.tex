@@ -69,7 +69,7 @@
 \newcommand{\parsestage}[1][frontend/parser.cpp]{\stage{二\quad 语法分析}{#1}}
 \newcommand{\semstage}[1][midend/smeAnalyzer.cpp]{\stage{三\quad 语义分析}{#1}}
 \newcommand{\irstage}[1][midend/irBuilder.cpp]{\stage{四\quad 中间代码}{#1}}
-\newcommand{\mipsstage}{\stage{五\quad 目标代码}{backend/codeGen/codeGen.cpp}}
+\newcommand{\mipsstage}{\stage{五\quad 目标代码}{backend/codeGen.cpp}}
 % 目录链接跳转到正文标签，页码随内容自动更新。
 \newcommand{\idx}[2]{\hyperref[#1]{#2}}
 \newcommand{\pno}[1]{\pageref*{#1}}
@@ -380,14 +380,14 @@ ret i32 0
 \end{listingbox}
 输入 4 时，\code{\%0} 是写入地址，\code{\%1}、\code{\%2}、\code{\%3} 分别代表 4、8、11。后端直接遍历模块中的对象，所以给 IR 增加一个打印分支并不会自动生成对应汇编。\par
 
-\subhead{backend/codeGen/codeGen.cpp}
+\subhead{backend/codeGen.cpp}
 \fnrow{generate / mipsFunction}{先处理全局变量和函数。每个函数由 \code{mipsFunction} 建立栈帧布局，再按基本块遍历指令。}
 \fnrow{mipsInstruction}{按 \code{Opcode} 选择翻译函数。若新增一种算术指令，先把它分派到 \code{mipsCompute}，再在后者选择运算。}
 \fnrow{mipsGep\\mipsLoad / mipsStore}{分别负责计算地址、从地址取值、向地址写值。整数数组的元素宽度为 4，所以下标 1 对应基址加 4。}
 \fnrow{mipsCall}{对 \code{get\_int} 发出读整数的系统调用，从 \code{\$v0} 取回结果。普通用户函数则由调用者把实参依次写入栈上的参数区，再执行 \code{jal}。}
 \fnrow{mipsCompute}{读取左右操作数、选择目标寄存器和运算指令，最后通过 \code{storeResult} 保存结果。新增纯运算可沿用这段读写逻辑。}
 
-\subhead{backend/codeGen/frameLayout.hpp\quad FrameLayout}
+\subhead{backend/frameLayout.hpp\quad FrameLayout}
 栈帧为传出参数、局部对象和未分到寄存器的结果留出空间。示例程序开启优化后，\code{twice} 被内联，乘 2 变成左移。下面三行里 \code{\$t3} 存地址，\code{\$t4} 从 4 变到 8，再变到 11。\par
 \begin{listingbox}
 \begin{source}
@@ -1037,7 +1037,7 @@ Nodeptr Parser::parseUnlessStmt() {
 \end{source}
 \end{listingbox}
 \fnrow{LLVM IR\\MIPS}{核对 \code{llvm\_ir\_before.txt}、\code{llvm\_ir\_after.txt} 以及 \code{mips\_before.txt}、\code{mips\_after.txt}。先确认本次无报错，再核对文件时间，避免交到上次的输出。}
-\stage{第 4 题\quad 第五个实参}{backend/codeGen/codeGen.cpp}
+\stage{第 4 题\quad 第五个实参}{backend/codeGen.cpp}
 题目假定前四个整数参数依次进 \code{\$a0} 到 \code{\$a3}。第五个放到调用者预留的栈参数区。具体偏移要看是否为前四个参数预留栈槽，以及被调函数是否已经移动栈指针。\par
 \tip[工程实测]{本工程对普通函数的参数统一走栈。下面是配例和 \code{-O0} 的汇编节选。调用前的 \code{16(\$sp)} 和进入 \code{f} 后的 \code{48(\$sp)} 指向同一地址。}
 \begin{listingbox}

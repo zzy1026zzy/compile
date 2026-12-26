@@ -20,7 +20,7 @@ add_executable(Compiler
     midend/llvm/value.cpp
     midend/llvm/instruction.cpp
     midend/llvm/module.cpp
-    backend/codeGen/codeGen.cpp
+    backend/codeGen.cpp
     opt/controlFlow.cpp
     opt/irOptimizer.cpp
     opt/registerAllocation.cpp

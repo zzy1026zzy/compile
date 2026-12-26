@@ -1,7 +1,7 @@
 #pragma once
 
-#include "backend/ir/mipsModule.hpp"
-#include "backend/codeGen/frameLayout.hpp"
+#include "backend/mipsModule.hpp"
+#include "backend/frameLayout.hpp"
 #include "midend/llvm/module.hpp"
 
 using namespace std;

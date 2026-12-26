@@ -5,7 +5,7 @@
 #include "frontend/parser.hpp"
 #include "midend/smeAnalyzer.hpp"
 #include "midend/irBuilder.hpp"
-#include "backend/codeGen/codeGen.hpp"
+#include "backend/codeGen.hpp"
 #include "opt/irOptimizer.hpp"
 #include "opt/mipsOptimizer.hpp"
 #include "error.hpp"

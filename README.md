@@ -266,7 +266,7 @@ fix：不同作用域的同名 static 需要使用函数名、作用域编号和
 
 #### 第一部分：基本框架
 
-codeGen：持有llvm的module对象，负责核心的mips代码生成
+后端代码集中在 [code/backend/](code/backend/) 下。[codeGen.hpp](code/backend/codeGen.hpp) 声明 CodeGenerator 接口，[codeGen.cpp](code/backend/codeGen.cpp) 负责将 LLVM IR 翻译为 MIPS 指令，[mipsModule.hpp](code/backend/mipsModule.hpp) 负责保存和输出汇编。
 
 - `generate()` 遍历 LLVM 模块里的全局对象和函数，返回 `MipsModule`。 
 - `mipsGlobal()` 把一个全局对象翻译成 `.data` 中的一项。
@@ -277,7 +277,7 @@ codeGen：持有llvm的module对象，负责核心的mips代码生成
 - `mipsControl()` 处理 `Br/Switch/Ret`。
 - `mipsCall()` 处理 `Call`。在这里把 `get_int`、`put_int`、`put_char` 翻译为 `syscall`，之后补普通函数调用。 
 
-frameLayout: 负责mips栈帧8字节对齐的要求
+[frameLayout.hpp](code/backend/frameLayout.hpp) 负责栈帧布局和 8 字节对齐。
 
 - `FrameLayout(function)` 扫描指令对象，用 `nextOffset` 依次分配偏移量
 - `objectOffset(inst)` 查 `alloca` 分配的局部对象在哪里
@@ -333,9 +333,9 @@ nop
 1. 存取 char：变量用 lbu/sb，临时槽继续用 lw/sw
 功能： char c = 'A'; 只写一个字节。以后读 c 时，用 lbu 把这个字节读成 0～255 的整数。
 
-| [`FrameLayout`](frameLayout.hpp) | `Alloca` 遇到 `Kind::Char` 就分配 1 字节。给 `int`、临时结果、`$ra` 分配 4 字节前，先把 `nextOffset` 向上对齐到 4 的倍数，整个栈帧仍按 8 字节对齐。 |
-| [`mipsGlobal()`](codeGen.cpp) | 全局 `char` 输出 `.byte`，和`.word`混排时输出 `.align 2`，保证字对齐。 |
-| [`mipsLoad()` / `mipsStore()`](codeGen.cpp) | 看 `inst.type.kind`：`Kind::Char` 用 `lbu/sb`，其他标量沿用 `lw/sw`。`mipsLoad()` 读完后，仍用 `storeResult(inst, "$t0", frame)` 写入临时槽。 |
+| [`FrameLayout`](code/backend/frameLayout.hpp) | `Alloca` 遇到 `Kind::Char` 就分配 1 字节。给 `int`、临时结果、`$ra` 分配 4 字节前，先把 `nextOffset` 向上对齐到 4 的倍数，整个栈帧仍按 8 字节对齐。 |
+| [`mipsGlobal()`](code/backend/codeGen.cpp) | 全局 `char` 输出 `.byte`，和`.word`混排时输出 `.align 2`，保证字对齐。 |
+| [`mipsLoad()` / `mipsStore()`](code/backend/codeGen.cpp) | 看 `inst.type.kind`：`Kind::Char` 用 `lbu/sb`，其他标量沿用 `lw/sw`。`mipsLoad()` 读完后，仍用 `storeResult(inst, "$t0", frame)` 写入临时槽。 |
 
 2. 显式转换：用 andi 只留下有效位
 函数实现：在 `mipsInstruction()` 加 Trunc 和 Zext 两个分支，转给同一个 mipsCast()
@@ -355,14 +355,14 @@ nop
 `Gep` 计算这地址；后面的 `Store` 才把 `7` 写进去。
 
 **函数实现：**
-- [`FrameLayout` 的 `Alloca` 分支](/frameLayout.hpp:32)：
+- [`FrameLayout` 的 `Alloca` 分支](code/backend/frameLayout.hpp#L44)：
 `IntArray` 先对齐到 4 字节，再分配 `4 * arraySize`；`CharArray` 分配 `arraySize` 字节。
 记一个 `objOffsets`，也就是整个数组的起点。
 `Gep` 的结果是一个地址，现有 `default` 已经会给它分配 4 字节结果槽。
-- [`loadAddress()`](/codeGen.cpp:148)：保留全局地址的 `la`。
+- [`loadAddress()`](code/backend/codeGen.cpp#L258)：保留全局地址的 `la`。
 对局部指令，只有 `Alloca` 才用 `getObjOffset()` 加 `$sp`；
 如果是 `Gep`，调用 `loadValue(address, reg, frame)`，用 `lw` 从结果槽取出地址。
-- 在 [`mipsInstruction()`](/codeGen.cpp:68) 加 `case Opcode::Gep`，转给新函数 `mipsGep()`。
+- 在 [`mipsInstruction()`](code/backend/codeGen.cpp#L107) 加 `case Opcode::Gep`，转给新函数 `mipsGep()`。
 
 现有的 [`makeGep()`]对定长数组生成 `[base, 0, index]`，对数组形参生成 `[base, index]`，
 所以用 `.back()` 就能拿到真正的下标。
@@ -371,7 +371,7 @@ nop
 2. 全局数组：只换存放位置和取基址的方式
 **功能 → MIPS：** `int a[3] = {2};` 放在 `.data`，访问时用 `la $t0, a` 取基址。
 
-**函数实现：** 在 [`mipsGlobal()`](/codeGen.cpp:29) 的标量分支前处理数组。
+**函数实现：** 在 [`mipsGlobal()`](code/backend/codeGen.cpp#L31) 的标量分支前处理数组。
 从 `global.initValues` 取 `ConstantInt` 的值，缺项按 `0`；
 `IntArray` 用 `.align 2` 和 `.word`，`CharArray` 用 `.byte`。
 中端已经把数组初值展开了，字符数组里的终止零也照原样输出。
