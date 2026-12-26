@@ -13,3 +13,15 @@ tmp/
 /doc/reference
 code/CMakePresets.json
 code/*.txt
+
+# 期末讲义：保留 TeX 源文件和 .latexmkrc，build/ 由上方 **/build/ 忽略。
+# 兼容编辑器直接在源文件旁编译的情况，仅忽略这份讲义的输出。
+/doc/exam-guide/SysY-Exam-Guide*.pdf
+/doc/exam-guide/SysY-Exam-Guide.aux
+/doc/exam-guide/SysY-Exam-Guide.log
+/doc/exam-guide/SysY-Exam-Guide.out
+/doc/exam-guide/SysY-Exam-Guide.toc
+/doc/exam-guide/SysY-Exam-Guide.xdv
+/doc/exam-guide/SysY-Exam-Guide.fls
+/doc/exam-guide/SysY-Exam-Guide.fdb_latexmk
+/doc/exam-guide/SysY-Exam-Guide.synctex*

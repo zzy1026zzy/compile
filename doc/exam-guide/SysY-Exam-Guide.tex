@@ -1,0 +1,1139 @@
+% !TEX program = xelatex
+% 在 doc/exam-guide 目录运行 latexmk，生成 build/SysY-Exam-Guide.pdf。
+\documentclass[UTF8,fontset=none,zihao=-4,a4paper]{ctexart}
+\usepackage[left=23mm,right=23mm,top=22.5mm,bottom=20.5mm,headheight=15pt,headsep=17pt,footskip=28pt]{geometry}
+\usepackage{fancyhdr,xcolor,colortbl,booktabs,tabularx,fancyvrb,listings,tcolorbox,hyperref}
+\linespread{1}
+\setmainfont{texgyretermes-regular.otf}[BoldFont=texgyretermes-bold.otf,Ligatures=TeX]
+\IfFontExistsTF{Consolas}{\setmonofont{Consolas}[Scale=0.95]}{\setmonofont{lmmono10-regular.otf}}
+\IfFontExistsTF{[LXGWNeoZhiSongScreen.ttf]}{%
+  \setCJKmainfont{LXGWNeoZhiSongScreen.ttf}[BoldFont=FandolSong-Bold.otf]
+  \setCJKmonofont{LXGWNeoZhiSongScreen.ttf}
+}{%
+  \setCJKmainfont{FandolSong-Regular.otf}[BoldFont=FandolSong-Bold.otf]
+  \setCJKmonofont{FandolSong-Regular.otf}
+}
+\IfFontExistsTF{STZhongsong}{\newCJKfontfamily\titleface{STZhongsong}}{\newCJKfontfamily\titleface{FandolSong-Bold.otf}}
+\definecolor{ink}{HTML}{20262B}
+\definecolor{hint}{HTML}{526776}
+\definecolor{ocean}{HTML}{193D55}
+\definecolor{indexblue}{HTML}{24506A}
+\definecolor{paper}{HTML}{F6F8F9}
+\definecolor{rulegray}{HTML}{C9D5DF}
+\hypersetup{unicode,colorlinks,linkcolor=indexblue,urlcolor=ocean,pdftitle={SysY 编译器实现与文法扩展},pdfsubject={编译技术实验 · 期中与期末上机笔记}}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{6pt}
+\setlength{\emergencystretch}{4em}
+\setlength{\rightskip}{0pt plus 2.1em}
+\raggedbottom
+\pagestyle{fancy}\fancyhf{}
+\newcommand{\groupname}{}
+\newcommand{\runningtitle}{SysY 编译器实现与文法扩展}
+\renewcommand{\headrule}{{\color{rulegray}\hrule height .5pt width \headwidth}}
+\fancyhead[L]{\fontsize{10}{14}\selectfont\color{hint}\runningtitle}
+\fancyhead[R]{\fontsize{10}{14}\selectfont\color{hint}\groupname}
+\fancyfoot[C]{\fontsize{10}{14}\selectfont\color{hint}\thepage}
+\newcommand{\normalbody}{\fontsize{12}{18.7}\selectfont}
+\newcommand{\code}[1]{{\ttfamily\color{ink}#1}}
+\newcommand{\chaptertitle}[3]{%
+  \clearpage\renewcommand{\groupname}{#1}%
+  \renewcommand{\runningtitle}{SysY 编译器实现与文法扩展}%
+  \phantomsection\label{#2}\pdfbookmark[0]{#3}{toc-#2}%
+  {\titleface\fontsize{19}{26}\selectfont\color{ocean}#3\par}\vspace{4pt}\normalbody}
+\newcommand{\subhead}[1]{\par\vspace{6pt}{\titleface\fontsize{13.2}{18}\selectfont\color{ocean}#1\par}\nobreak\vspace{2pt}{\color{rulegray}\hrule height .45pt}\nobreak}
+% 左列对应源码中的函数或宏，右列为职责与调用关系。
+\newcommand{\fnrow}[2]{%
+  \par\noindent
+  \begin{minipage}[t]{.285\linewidth}\raggedright
+    \ttfamily\fontsize{11.9}{17.8}\selectfont\noindent\color{ocean}\strut#1
+  \end{minipage}\hfill
+  \begin{minipage}[t]{.704\linewidth}
+    \fontsize{12}{18.3}\selectfont\rightskip=0pt plus 2.9em
+    \noindent\strut#2\par
+  \end{minipage}\par}
+% 续页沿用题号和来源，页内只保留编译阶段标题。
+\newcommand{\continued}[3]{%
+  \clearpage\renewcommand{\runningtitle}{#1（续）}%
+  \phantomsection\label{#2}\pdfbookmark[1]{#3}{toc-#2}\normalbody}
+\definecolor{notepaper}{HTML}{EDF3F6}
+\definecolor{noteedge}{HTML}{7B9AAA}
+\newcommand{\tip}[2][提示]{%
+  \begin{tcolorbox}[colback=notepaper,colframe=noteedge,coltext=ink,
+    boxrule=0pt,leftrule=1.7pt,sharp corners,boxsep=0pt,
+    left=9pt,right=9pt,top=5pt,bottom=5pt,before skip=8pt,after skip=7pt]
+  \fontsize{11.6}{17.6}\selectfont{\titleface\color{ocean}#1}\quad #2%
+  \end{tcolorbox}}
+% 各题统一列出编译阶段，右侧标注对应文件。
+\newcommand{\stage}[2]{\subhead{#1\hfill{\normalfont\fontsize{11.4}{16}\selectfont\color{hint}#2}}}
+\newcommand{\lexstage}{\stage{一\quad 词法分析}{frontend/token.hpp}}
+\newcommand{\parsestage}[1][frontend/parser.cpp]{\stage{二\quad 语法分析}{#1}}
+\newcommand{\semstage}[1][midend/smeAnalyzer.cpp]{\stage{三\quad 语义分析}{#1}}
+\newcommand{\irstage}[1][midend/irBuilder.cpp]{\stage{四\quad 中间代码}{#1}}
+\newcommand{\mipsstage}{\stage{五\quad 目标代码}{backend/codeGen/codeGen.cpp}}
+% 目录链接跳转到正文标签，页码随内容自动更新。
+\newcommand{\idx}[2]{\hyperref[#1]{#2}}
+\newcommand{\pno}[1]{\pageref*{#1}}
+\newcommand{\spanpages}[2]{\pno{#1}--\pno{#2}}
+\newcommand{\indexhead}[1]{\par\vspace{9pt}{\titleface\fontsize{13.5}{19}\selectfont\color{ocean}#1\par}\vspace{4pt}}
+\newcommand{\guidecolumns}[1]{\arrayrulecolor{rulegray}\toprule #1 &复习重点 & 页码 \\ \midrule}
+\DefineVerbatimEnvironment{source}{Verbatim}{fontsize=\small,formatcom=\fontsize{10.9}{14.8}\selectfont,baselinestretch=1}
+\newenvironment{listingbox}{\begin{tcolorbox}[colback=paper,colframe=paper,boxrule=0pt,sharp corners,left=7pt,right=7pt,top=3pt,bottom=3pt,before skip=7pt,after skip=7pt]\parskip=0pt}{\end{tcolorbox}}
+\definecolor{keywd}{HTML}{183A56}
+\definecolor{lits}{HTML}{45576A}
+\lstdefinestyle{cpp}{
+    language=C++,columns=fullflexible,keepspaces=true,
+    showstringspaces=false,aboveskip=0pt,belowskip=0pt,
+    basicstyle=\ttfamily\fontsize{10.9}{14.8}\selectfont\color{ink},
+    keywordstyle=\color{keywd},stringstyle=\color{lits},
+    commentstyle=\color{hint},
+    morekeywords=[2]{ValuePtr,Instruction,Node,Nodeptr,NodeType,TokenType,Opcode,Kind,IRBuilder,Parser,SemAnalyser},
+    keywordstyle=[2]\color{ocean}
+}
+
+
+\begin{document}
+\color{ink}\normalbody
+\thispagestyle{empty}
+\pdfbookmark[0]{目录}{intro}
+\begingroup
+\setlength{\parskip}{0pt}
+\vspace*{9mm}
+{\titleface\fontsize{26}{35}\selectfont\color{ocean}SysY 编译器实现与文法扩展\par}
+\vspace{10pt}
+{\fontsize{15}{22}\selectfont\color{hint}核心文件、函数说明与上机题解\par}
+\vspace{22pt}
+{\color{rulegray}\hrule height 0.8pt}
+\vspace{17pt}
+
+第 2 至 9 页按文件介绍函数，路径从 \code{code/} 算起。上机题按五个编译阶段讲解。期中题考到语法分析，后三步供扩展练习。
+\par
+\setlength{\tabcolsep}{5pt}
+\renewcommand{\arraystretch}{1.065}
+\indexhead{核心文件}
+\begin{tabularx}{\linewidth}{@{}p{.278\linewidth}X>{\centering\arraybackslash}p{.104\linewidth}@{}}
+\guidecolumns{专题}
+\idx{lexer}{编译入口与词法分析} & main、token、lexer 与单词表 & \pno{lexer} \\
+\idx{parser}{递归下降与语法树} & parser、ast 与语法树的构造和输出 & \pno{parser} \\
+\idx{exp}{表达式与预读} & 表达式层次、分支判断与错误恢复 & \pno{exp} \\
+\idx{scope}{符号表与作用域} & symbol、symbolList 与名字查找 & \pno{scope} \\
+\idx{sem}{语义分析} & smeAnalyzer 的语句与表达式检查 & \pno{sem} \\
+\idx{builder}{语句与控制流} & irBuilder 的函数、声明与基本块 & \pno{builder} \\
+\idx{value}{表达式与 LLVM 指令} & 表达式求值、左值地址与指令构造 & \pno{value} \\
+\idx{backend}{MIPS 代码生成} & module、codeGen 与栈帧布局 & \pno{backend} \\
+\bottomrule
+\end{tabularx}
+\par\vspace{6pt}
+\indexhead{文法扩展与练习}
+\begin{tabularx}{\linewidth}{@{}p{.278\linewidth}p{.204\linewidth}X>{\centering\arraybackslash}p{.104\linewidth}@{}}
+\arrayrulecolor{rulegray}\toprule 题目 & 来源与题号 & 复习重点 & 页码 \\ \midrule
+\idx{elif}{例 1　elif 分支} & 2025 期中 1 & 分支顺序与条件跳转 & \spanpages{elif}{elifir} \\
+\idx{proto}{例 2　函数声明} & 2025 期中 2 & 声明、定义与前向调用 & \spanpages{proto}{protoir} \\
+\idx{abs}{例 3　abs 表达式} & 自拟例题 & 起始符与可选实参表 & \spanpages{abs}{absir} \\
+\idx{cin}{例 4　cin 输入} & 2025 期末 1 & 左值检查与输入写回 & \spanpages{cin}{cinir} \\
+\idx{range}{例 5　区间求和} & 2025 期末 2 & 运算优先级与常量求值 & \spanpages{range}{rangeconst} \\
+\idx{practice}{上机练习 A–D} & 2023、2026 & 循环、乘方与分支 & \pno{practice} \\
+\idx{answers}{参考答案 A–D} & 同上 & 五阶段修改与测试 & \spanpages{answers}{unless} \\
+\idx{review}{优化与问答} & 2025 期末 3–4 & 提交文件与函数传参 & \pno{review} \\
+\idx{xor}{补充　位异或} & 自拟专题 & 从新文法到新指令 & \spanpages{xor}{xorir} \\
+\bottomrule
+\end{tabularx}
+\par\vspace{7pt}
+\indexhead{题目来源}
+题号取自学生回忆稿。例 1、2、4、5 沿用 2025 年回顾的顺序，例 3 和位异或为自拟。第 \pno{review} 页列出各年出处与题面差异，电子版可点击查阅。
+\par
+\endgroup
+
+\chaptertitle{核心文件与函数}{lexer}{编译入口与词法分析}
+\begingroup
+\setlength{\parskip}{7pt}
+\subhead{main.cpp\quad 编译入口}
+\code{main} 从 \code{testfile.txt} 读入源程序。下例输入 4 时，\code{twice} 返回 8，最终打印 11。\par
+\begin{minipage}[c]{.464\linewidth}
+\begin{listingbox}
+\begin{lstlisting}[style=cpp,numbers=left,numberstyle=\scriptsize\color{hint},numbersep=8pt,xleftmargin=13pt]
+int twice(int x) {
+    return x * 2;
+}
+int main() {
+    int a[2];
+    a[1] = twice(get_int()) + 3;
+    printf("%d", a[1]);
+    return 0;
+}
+\end{lstlisting}
+\end{listingbox}
+\end{minipage}\hfill
+\begin{minipage}[c]{.505\linewidth}
+\setlength{\parskip}{7pt}\raggedright
+\code{lexer.scan\_all()} 生成单词序列，\\
+\code{parser.parseCompUnit()} 据此建树。
+\par
+\code{semAnalyser.analyze(*ast)} 检查语义，\\
+建立符号表。有错时只写 \code{error.txt}。
+\par
+\code{builder.build(*ast)} 生成 LLVM IR，再由 \code{codeGen.generate(module)} 生成汇编。
+\end{minipage}\par
+\subhead{frontend/token.hpp、token.cpp}
+\fnrow{Token}{\code{getType()} 取类别，\code{getWord()} 取原文，\code{getLine()} 取行号。}
+\fnrow{RESERVED\_TOKENS\\DELIMITER\_TOKENS}{前者登记关键字，后者登记运算符和界符。宏展开生成 \code{TokenType}、\code{reservedWords} 和 \code{opWords}。新增词条时，\\
+按 \mbox{\code{X(枚举名, "拼写")}} 填写，保留行尾的反斜杠。}
+\fnrow{operator<<}{展开同一组宏，输出类别名。加词通常只改头文件。}
+\subhead{frontend/lexer.hpp、lexer.cpp}
+\fnrow{scan\_all}{反复调用 \code{scan\_token}，用 \code{add\_token} 追加结果。末尾的 \code{EOFTK} 供解析器判断结束，写文件时跳过。}
+\fnrow{scan\_token}{用 \code{skip\_white}、\code{skip\_comment} 跳过空白和注释，再按 \code{peek\_char(0)} 看到的首字符分派。}
+\fnrow{read\_ident\_or\_key}{读完整个名字再查表。增加 \code{cin} 后，\code{cinx} 仍是标识符。}
+\fnrow{read\_number\\read\_char\\read\_string}{分别处理整数、字符和字符串字面量。字符串内部的 \code{>>} 属于字符串内容，不会被拆成运算符。}
+\fnrow{read\_op\_or\_delim}{从最长拼写开始匹配。\code{==} 是一个 \code{EQL}，单独的 \code{=} 才是 \code{ASSIGN}。}
+\fnrow{get\_tokenList}{返回 \code{vector<Token>}，供 \code{Parser} 使用并写出 \code{lexer.txt}。}
+\endgroup
+
+\chaptertitle{核心文件与函数}{parser}{递归下降与语法树}
+示例程序第 6 行的 \code{a[1] = twice(} 对应下面七个词。数组名和函数名都是 \code{IDENFR}。
+\begin{listingbox}
+\begin{source}
+IDENFR a    LBRACK [    INTCON 1    RBRACK ]
+ASSIGN =    IDENFR twice    LPARENT (
+\end{source}
+\end{listingbox}
+
+\subhead{frontend/parser.hpp、parser.cpp}
+\fnrow{parseCompUnit}{按 \code{\{Decl\} \{FuncDef\} MainFuncDef} 依次读全局声明、普通函数和主函数，将根节点返回给 \code{main}。}
+\fnrow{parseFuncDef\\parseMainFuncDef}{普通函数依次读类型、名字、可选形参和函数体。主函数有单独的产生式，新增普通函数声明只需调整前者。}
+\fnrow{parseFuncFParams\\parseFuncRParams}{前者读定义处的形参，如 \code{int x}。后者读调用处的实参，如 \code{get\_int()}。两者都先读第一项，再循环读逗号和下一项。}
+\fnrow{parseDecl}{按 \code{const} 区分 \code{parseConstDecl} 与 \code{parseVarDecl}。一个声明可含多个定义，数组长度和初值继续交给各自的 \code{parse} 函数。}
+\fnrow{parseBlock\\parseBlockItem}{前者在花括号内逐项调用后者。后者用 \code{isDecl()} 区分声明和语句。示例程序第 5 行走声明，第 6 行走语句。}
+\fnrow{parseStmt}{先识别赋值，再按关键字调用 \code{parseIfStmt}、\code{parseWhileStmt} 等。新分支要放在空语句和表达式语句之前。}
+\fnrow{parseAssignStmt}{依次读取左值、等号、表达式和分号。每调用一次 \code{addChild} 就多一个直接孩子，语义分析和 IR 生成沿用这个顺序。}
+\begin{listingbox}
+\begin{lstlisting}[style=cpp]
+// Stmt -> LVal '=' Exp ';'
+Nodeptr Parser::parseAssignStmt() {
+    auto node = make_unique<Node>(NodeType::STMT);
+    node->addChild(parseLVal());
+    node->addChild(parseToken(TokenType::ASSIGN));
+    node->addChild(parseExp());
+    node->addChild(parseToken(TokenType::SEMICN));
+    return node;
+}
+\end{lstlisting}
+\end{listingbox}
+
+\subhead{frontend/ast.hpp、ast.cpp}
+\fnrow{NODE\_TYPES}{定义节点枚举及其输出名称。增加一种 \code{Stmt} 写法时沿用 \code{STMT}。若要求输出新非终结符，才需要在这里登记。}
+\fnrow{Node::getChild}{从 0 开始，标点也占位置。第 6 行的 \code{child[2]} 是整个右端，\code{child[0]} 下的第 2 号孩子才是数组下标。}
+\fnrow{Node::output}{递归输出孩子和非终结符，叶子由 \code{TokenNode::output} 打印。新增左递归层时，还要让 \code{recur} 包含新节点。}
+\par
+
+\chaptertitle{核心文件与函数}{exp}{表达式与预读}
+
+\subhead{frontend/parser.cpp\quad 取词与错误恢复}
+\fnrow{peek / match}{查看相对当前位置偏移 \code{k} 的词或比较其类别。两者都不移动 \code{tokenPos}，适合在选择产生式前预读。}
+\fnrow{advance}{消费当前词，更新 \code{tokenPos} 和行号 \code{tokenLine}。}
+\fnrow{expect / parseToken}{前者匹配成功时调用 \code{advance}。缺分号、右小括号、右方括号时分别报 \code{i}、\code{j}、\code{k}，补符号但保留当前词。后者将返回的词包装成叶节点。}
+
+\subhead{frontend/parser.cpp\quad 分支判断}
+\fnrow{isDecl / isFuncDef}{区分变量和函数。\code{int twice(} 符合函数前缀，而 \code{int main} 由主函数分支单独处理。}
+\fnrow{isBType}{判断 \code{int} 或 \code{char}。\code{parseFuncDef} 据此决定是否读形参，\code{parseUnaryExp} 用 \code{isBType(1)} 区分强转和括号表达式。}
+\fnrow{isExpStart}{由 \code{parseUnaryExp} 在函数名和左括号之后调用。\code{twice(} 后是标识符，有实参。\code{get\_int(} 后是右括号，没有实参。新前缀表达式要检查这里。}
+\fnrow{isAssignStmt}{由 \code{parseStmt} 和 \code{parseReturnStmt} 调用。越过配对的数组下标再看赋值号，区分 \code{a[1]=3;} 与 \code{a[1]+3;}。还要考虑下标缺右括号的提前返回。}
+\fnrow{isStmtStart}{供 \code{parseReturnStmt} 判断下一条语句或分支边界。上一行的 \code{return} 漏写分号时，下一行的关键字应保留给下一条语句。}
+
+\subhead{frontend/parser.cpp\quad 表达式层次}
+\fnrow{parseExp\\parseConstExp}{都从加法层进入。前者处理普通表达式，后者用于数组长度等常量表达式。}
+\fnrow{parseAddExp\\parseMulExp}{先读一个更高优先级的项，再循环读取操作符和下一项。加法读乘法项，乘法读一元表达式。}
+\fnrow{parseCond}{从逻辑或进入，经逻辑与、相等、关系再进入加法。控制流条件用它，普通右值用 \code{parseExp}。}
+\fnrow{parseUnaryExp}{区分强转、函数调用、一元运算和基本表达式。基本表达式由 \code{parsePrimaryExp} 继续读括号、左值或常量。}
+\begin{listingbox}
+\begin{source}
+Cond  -> LOrExp -> LAndExp -> EqExp -> RelExp -> AddExp
+Exp   -> AddExp -> MulExp  -> UnaryExp -> PrimaryExp
+\end{source}
+\end{listingbox}
+\par
+
+\chaptertitle{核心文件与函数}{scope}{符号表与作用域}
+
+\subhead{midend/symbol.hpp、symbol.cpp}
+\fnrow{Symbol}{保存名字、声明行和基本类型。用 \code{isConst()}、\code{isArray()}、\code{isFunc()} 判断属性。变量名 \code{a} 的符号始终表示数组，取一个元素不会改变符号本身。}
+\fnrow{FuncSymbol}{除返回类型外还记录形参。调用 \code{twice} 时，\code{getParamSymbols()} 取出定义时登记的参数供检查。}
+\fnrow{setIRValue\\getIRValue}{前者在生成声明时把符号绑定到 LLVM 对象，后者在使用名字时取回对象。示例中的 \code{a} 绑定数组基址，\code{twice} 绑定函数对象。}
+
+\subhead{midend/symbolList.hpp、symbolList.cpp}
+\fnrow{addSymbol}{本层已有同名符号就报 \code{b}。添加成功时写入 \code{symbolsMap} 供查询，同时写入 \code{symbolsList} 保留声明顺序。}
+\fnrow{findCurSymbol}{只查当前表。定义新变量时只需要检查这一层，否则会把内层对外层变量的遮蔽误报为重定义。}
+\fnrow{findSymbol}{从当前层开始，找不到就沿 \code{getParScope()} 向外查。示例程序第 6 行在本层找到 \code{a}，在全局找到 \code{twice}。}
+
+\subhead{midend/smeAnalyzer.cpp\quad 作用域管理}
+\fnrow{push\_scope\\pop\_scope}{进入新作用域时创建有父指针的表，并按创建顺序加入 \code{allScopes}。离开时回到父表，已经创建的表仍然保留。}
+\fnrow{visitFuncDef\\visitFuncFParam}{先在外层登记函数，再开一张表登记形参。函数体最外层直接用 \code{analyzeChildren} 遍历，和形参共用该表。内层花括号则另开一张表。}
+\fnrow{getAllScopes}{把按顺序保存的表交给 \code{IRBuilder}。两次遍历如果以不同次序进入嵌套块，生成代码时就可能拿错表。}
+
+\subhead{示例程序的 symbol.txt}
+\begin{listingbox}
+\begin{source}
+1 twice IntFunc
+2 x Int
+3 a IntArray
+\end{source}
+\end{listingbox}
+第一列是作用域编号。函数 \code{twice} 登记在全局表 1，形参 \code{x} 在表 2，主函数的局部数组 \code{a} 在表 3。把 \code{int x;} 写进 \code{twice} 的最外层会报重名，放进新的内层块则合法。\par
+\par
+\par
+
+\chaptertitle{核心文件与函数}{sem}{语义分析}
+
+\subhead{midend/smeAnalyzer.hpp、smeAnalyzer.cpp}
+\fnrow{analyze\\analyzeChildren}{入口是 \code{semAnalyser.analyze(*ast)}。前者按节点种类分派，后者依次访问直接孩子。需要特殊检查的节点由对应的 \code{visit} 函数接管。}
+\fnrow{visitConstDecl\\visitVarDecl}{按声明创建符号，调用 \code{visitInitializer} 检查数组长度与初值。多个定义共享声明中的基本类型。}
+\fnrow{visitStmt}{根据第一个孩子区分左值、块、表达式和关键字语句。新增语句若有专门限制，在这里分派给新的成员函数。}
+\fnrow{visitAssignStmt}{左边调用 \code{checkWritableLVal}，右边调用 \code{visitExp}。两边都有效时，才用 \code{isSameExpType} 判断类型是否匹配。}
+\fnrow{visitIfStmt\\visitWhileStmt}{前者按节点类型遍历条件和语句。后者在进入循环体时增加 \code{loopDepth}，退出后恢复。\code{break} 还允许出现在 \code{switch} 内，\code{continue} 只能用于循环。}
+
+\subhead{表达式检查\quad 返回 ExprInfo}
+\fnrow{visitExp}{按节点类型分派，返回基本类型 \code{type}、是否数组 \code{is\_array} 以及结果是否有效 \code{is\_valid}。}
+\fnrow{visitLVal}{查名字并检查下标。未定义报 \code{c}，给标量加下标或下标不是整数标量报 \code{e}。数组名 \code{a} 保留数组属性，\code{a[1]} 返回元素类型。}
+\fnrow{checkWritableLVal}{先做 \code{visitLVal} 的全部检查，再判断是否写入常量，若是则报 \code{h}。读常量不受限制，所以只在写入位置使用它。}
+\fnrow{visitUnaryExp\\visitFuncCall}{前者识别调用，后者递归检查用户函数的实参，数量不符报 \code{d}，类型不符报 \code{e}。运行库函数另行识别。}
+\fnrow{visitBinaryExp}{从左向右检查操作数。增加运算符专有的限制时，在取到右项后判断当前操作符，避免影响同层其他运算。}
+
+\subhead{同一行的四种错误}
+只替换示例程序第 6 行。两个 \code{e} 分别来自实参和下标，调试时应在不同函数里观察。\par
+\begin{listingbox}
+\begin{source}
+a[1] = twice();       6 d    visitFuncCall
+a[1] = twice('x');    6 e    visitFuncCall
+a['x'] = 4;           6 e    visitLVal
+a[1] = twice(4)       6 i    Parser::expect
+\end{source}
+\end{listingbox}
+\par
+
+\chaptertitle{核心文件与函数}{builder}{函数、声明与语句}
+
+\subhead{midend/irBuilder.hpp、irBuilder.cpp}
+\begin{listingbox}
+\begin{lstlisting}[style=cpp]
+midend::IRBuilder builder(semAnalyser.getAllScopes());
+builder.build(*ast);
+auto& module = builder.getModule();
+\end{lstlisting}
+\end{listingbox}
+\fnrow{build / getModule}{先遍历全局声明，再遍历函数。生成结果保存在 \code{module}，通过引用交给优化器和后端。}
+\fnrow{createFunc\\createExternalFunc}{前者从函数定义读取签名，用户函数存入符号表。后者按名字创建运行库函数，读整数用 \code{createExternalFunc("get\_int")}。}
+\fnrow{emitFunc}{创建函数和入口块 \code{entry}，设置 \code{curFunction}、\code{curBlock}，绑定形参，再取最后一个孩子作为函数体。若允许无函数体的声明，需要先分流。}
+\fnrow{emitBlock}{逐项处理 \code{BlockItem}，声明交给 \code{emitDecl}，语句交给 \code{emitStmt}。原块已终结时另建块继续遍历，保持作用域次序。}
+\fnrow{emitDecl / emitDef}{找到每个变量或常量定义，按标量与数组选择下面两种处理方式。}
+\fnrow{emitScalarDef\\emitArrayDef}{全局初值和数组长度用 \code{evalConstExp} 计算。局部对象分配存储后，通过 \code{setIRValue} 把地址绑定到符号。}
+\fnrow{enterScope\\exitScope}{前者从 \code{allScope} 按序取下一张表，后者回到父表。\code{findVisibleSymbol} 只接受当前已经可见的声明。}
+
+\subhead{语句分派与基本块}
+\fnrow{emitStmt}{按首个孩子选择语句。赋值直接在这里处理，关键字语句转给 \code{emitPrintf}、\code{emitIf}、\code{emitWhile}、\code{emitSwitch} 等函数。}
+\fnrow{createBlock\\startBlock}{前者创建并命名基本块。后者把块加入当前函数，切换 \code{curBlock}。仅创建目标块不会改变指令写入位置。}
+\fnrow{emitCond}{接收条件和真假两个目标块。\code{emitLOrExp}、\code{emitLAndExp} 通过分支实现短路。新增循环时可以复用。}
+\fnrow{isBlockTerminated}{补跳转前检查当前块。若语句已经产生 \code{ret} 或跳转，就不能再往同一块末尾添加第二条终结指令。}
+\par
+
+\chaptertitle{核心文件与函数}{value}{表达式与 LLVM 指令}
+
+\subhead{midend/irBuilder.cpp\quad 表达式求值}
+\fnrow{emitExp}{根据表达式节点选择生成函数，返回可供后续指令使用的 \code{ValuePtr}。作为右值的数组元素要先计算地址，再生成 \code{load}。}
+\fnrow{emitLValAddress}{从符号取出基址。标量直接返回地址，数组元素先计算下标，再调用 \code{makeGep}。赋值左边需要地址，不能提前加载元素值。}
+\fnrow{emitUnaryExp\\emitCall}{前者识别调用并依次生成实参。后者把函数放在操作数 0，后面依次存放实参。\code{emitCall} 已插入指令，调用者直接使用返回值。}
+\fnrow{emitAddExp\\emitMulExp}{先计算第 0 个孩子，再以步长 2 读取运算符和右项。每轮把结果写回 \code{result}，供下一个运算符使用。新增同级运算符通常改循环内部。}
+\fnrow{newValueName}{为有返回值的指令分配函数内编号。先生成操作数，再为当前指令编号。没有返回值的 \code{store} 不占编号。}
+\fnrow{evalConstExp}{返回编译时的整数值和类型。全局初值、数组长度等位置不会经过运行时的算术指令生成函数，新增运算符要单独检查这一处。}
+
+\subhead{midend/llvm/instruction.hpp、instruction.cpp}
+\fnrow{makeLoad\\makeStore}{读取用 \code{makeLoad(结果名, 地址)}。写入用 \code{makeStore(值, 地址)}。这两个工厂只构造指令，需要调用者插入当前块。}
+\fnrow{makeGep}{接收结果名、基址、下标。定长数组和数组形参的地址类型不同，生成的索引序列也不同，由工厂统一处理。}
+\fnrow{Instruction::toString}{按 \code{opcode}、类型和操作数生成文本。指令继承 \code{Value}，有结果的指令可以直接当下一条指令的操作数。}
+
+\subhead{赋值语句\quad IRBuilder::emitStmt}
+\begin{listingbox}
+\begin{lstlisting}[style=cpp]
+auto address = emitLValAddress(node.getChild(0));
+auto value = emitExp(node.getChild(2));
+auto storeInst = makeStore(value, address);
+curBlock->instructions.push_back(storeInst);
+\end{lstlisting}
+\end{listingbox}
+示例程序第 6 行先计算 \code{a[1]} 的地址，再计算两次调用及加法，最后写回。第 7 行打印同一元素时，才需要把地址指向的值读出来。\par
+\par
+
+\chaptertitle{核心文件与函数}{backend}{从 LLVM IR 到 MIPS}
+
+\subhead{midend/llvm/module.cpp\quad Module::toString}
+\code{Module} 保存全局变量和函数。打印时按函数、基本块、指令逐层展开。使用 \code{--dump-opt} 后，示例程序的主函数在 \code{llvm\_ir\_before.txt} 中的指令如下。\par
+\begin{listingbox}
+\begin{source}
+%addr.3.a = alloca [2 x i32]
+%0 = getelementptr [2 x i32], [2 x i32]* %addr.3.a, i32 0, i32 1
+%1 = call i32 @get_int()
+%2 = call i32 @twice(i32 %1)
+%3 = add i32 %2, 3
+store i32 %3, i32* %0
+%4 = getelementptr [2 x i32], [2 x i32]* %addr.3.a, i32 0, i32 1
+%5 = load i32, i32* %4
+call void @put_int(i32 %5)
+ret i32 0
+\end{source}
+\end{listingbox}
+输入 4 时，\code{\%0} 是写入地址，\code{\%1}、\code{\%2}、\code{\%3} 分别代表 4、8、11。后端直接遍历模块中的对象，所以给 IR 增加一个打印分支并不会自动生成对应汇编。\par
+
+\subhead{backend/codeGen/codeGen.cpp}
+\fnrow{generate / mipsFunction}{先处理全局变量和函数。每个函数由 \code{mipsFunction} 建立栈帧布局，再按基本块遍历指令。}
+\fnrow{mipsInstruction}{按 \code{Opcode} 选择翻译函数。若新增一种算术指令，先把它分派到 \code{mipsCompute}，再在后者选择运算。}
+\fnrow{mipsGep\\mipsLoad / mipsStore}{分别负责计算地址、从地址取值、向地址写值。整数数组的元素宽度为 4，所以下标 1 对应基址加 4。}
+\fnrow{mipsCall}{对 \code{get\_int} 发出读整数的系统调用，从 \code{\$v0} 取回结果。普通用户函数则由调用者把实参依次写入栈上的参数区，再执行 \code{jal}。}
+\fnrow{mipsCompute}{读取左右操作数、选择目标寄存器和运算指令，最后通过 \code{storeResult} 保存结果。新增纯运算可沿用这段读写逻辑。}
+
+\subhead{backend/codeGen/frameLayout.hpp\quad FrameLayout}
+栈帧为传出参数、局部对象和未分到寄存器的结果留出空间。示例程序开启优化后，\code{twice} 被内联，乘 2 变成左移。下面三行里 \code{\$t3} 存地址，\code{\$t4} 从 4 变到 8，再变到 11。\par
+\begin{listingbox}
+\begin{source}
+sll $t4, $t4, 1
+addiu $t4, $t4, 3
+sw $t4, 0($t3)
+\end{source}
+\end{listingbox}
+
+\chaptertitle{2025 秋期中第 1 题（回忆版）}{elif}{例 1　条件语句的 elif 分支}
+在原有的 \code{if} 和可选的 \code{else} 之间，允许插入零个或多个 \code{elif}。每个分支都包含自己的条件和语句，只有前面的条件都不成立时才会判断下一支。\par
+\begin{listingbox}
+\begin{source}
+Stmt → 'if' '(' Cond ')' Stmt
+       { 'elif' '(' Cond ')' Stmt } [ 'else' Stmt ]
+\end{source}
+\end{listingbox}
+
+\lexstage
+\fnrow{RESERVED\_TOKENS}{在 \code{ELSETK} 附近加入 \code{X(ELIFTK, "elif")}，保留宏的续行符。}
+
+\parsestage[frontend/parser.cpp、ast.cpp]
+\fnrow{parseIfStmt}{回忆稿用列表保存各支。本工程已用 \code{children} 按顺序存节点，直接在第一次 \code{parseStmt()} 后加循环。原有 \code{ELSETK} 判断放在循环之后，零支、多支和没有 \code{else} 的情况都能处理。}
+\begin{listingbox}
+\begin{lstlisting}[style=cpp]
+while(match(TokenType::ELIFTK)) {
+    node->addChild(parseToken(TokenType::ELIFTK));
+    node->addChild(parseToken(TokenType::LPARENT));
+    node->addChild(parseCond());
+    node->addChild(parseToken(TokenType::RPARENT));
+    node->addChild(parseStmt());
+}
+\end{lstlisting}
+\end{listingbox}
+\fnrow{isStmtStart}{为处理前一支 \code{return} 缺分号的情况，仿照 \code{ELSETK} 增加 \code{ELIFTK}，让它成为上一条语句的结束边界。}
+\fnrow{parseStmt}{保留原分派。\code{elif} 只能跟在已有分支后，所以读到它时仍在 \code{parseIfStmt} 内，不应再开始一条独立的语句。}
+
+\tip[核对下标]{关键字和括号也占位置。每增加一个 \code{elif}，语法树就多五个孩子。可选的 \code{else} 只占两个。试着找出下面最后一条赋值的下标。}
+\begin{listingbox}
+\begin{lstlisting}[style=cpp]
+if (x < 0)       y = 1;
+elif (x == 0)    y = 2;
+elif (x < 10)    y = 3;
+else             y = 4;
+\end{lstlisting}
+\end{listingbox}
+\fnrow{Node::output}{按添加顺序输出即可。三个条件在下标 2、7、12，四条赋值在 4、9、14、16。删去两个 \code{elif} 后，最后一条赋值又回到下标 6。}
+
+
+\continued{例 1　条件语句的 elif 分支}{elifir}{elif 的条件跳转}
+\tip[扩展练习]{期中题到语法分析为止。继续生成代码时，用 \code{x = 0} 检查跳转。第二支命中后应得到 \code{y = 2}。如果各分支独立判断，第三支也会命中，结果就变成 3。}
+\semstage
+\fnrow{visitStmt\\visitIfStmt}{保留现有逻辑。整个节点仍以 \code{IFTK} 开头。\code{visitIfStmt} 遍历孩子，对每个 \code{COND} 调用 \code{visitExp}，对每个 \code{STMT} 调用 \code{analyze}。即使运行时只走一支，编译时也要检查所有分支。}
+\irstage
+\fnrow{emitIf}{原来用孩子数大于 5 判断有无 \code{else}，再取孩子 6。现在仅有一支 \code{elif} 时就有 10 个孩子，下标 6 对应左括号。改用起点 \code{i} 遍历每组，条件在 \code{i+2}，语句在 \code{i+4}。}
+\begin{listingbox}
+\begin{lstlisting}[style=cpp]
+auto end = createBlock("if_end");
+int n = static_cast<int>(node.getChildren().size());
+int i = 0;
+while (i + 4 < n) {
+    auto yes = createBlock("if_then");
+    auto no = i + 5 < n ? createBlock("if_next") : end;
+    emitCond(node.getChild(i + 2), yes, no);
+    startBlock(yes);
+    emitStmt(node.getChild(i + 4));
+    if (!isBlockTerminated(curBlock))
+        curBlock->instructions.push_back(makeBr(end));
+    if (no != end) startBlock(no);
+    i += 5;
+}
+if (i < n) {  // 'else' Stmt
+    emitStmt(node.getChild(i + 1));
+    if (!isBlockTerminated(curBlock))
+        curBlock->instructions.push_back(makeBr(end));
+}
+startBlock(end);
+\end{lstlisting}
+\end{listingbox}
+\fnrow{emitCond\\startBlock}{以 17 个孩子为例，循环依次从 0、5、10 开始，退出时 \code{i=15}，剩下的是 \code{else} 和语句。若没有最后两项，第三次判断为假时直接到 \code{end}。}
+\mipsstage
+\fnrow{mipsIcmp / mipsBr}{沿用比较和分支指令。用 \code{-O0} 看跳转，第二支写入 2 后必须跳到公共出口。分别取 \code{x = -1, 0, 6, 10}，应得到 1、2、3、4。}
+
+\chaptertitle{2025 秋期中第 2 题（回忆版）}{proto}{例 2　函数声明}
+普通函数可以只声明签名，以分号结束。这里采用回忆稿的 \code{FuncDef} 写法，共用一个节点，最后一个孩子区分声明和定义。主函数仍需要函数体。\par
+\begin{listingbox}
+\begin{source}
+FuncDef → FuncType Ident '(' [FuncFParams] ')' Block
+        | FuncType Ident '(' [FuncFParams] ')' ';'
+\end{source}
+\end{listingbox}
+
+\lexstage
+\fnrow{DELIMITER\_TOKENS}{沿用 \code{SEMICN}。扫描 \code{int f();} 时最后两个词已经是 \code{RPARENT}、\code{SEMICN}。声明和定义的区别由解析器判断。}
+\parsestage
+\fnrow{isFuncDef}{保留原判断。\code{int f();} 和 \code{int f()\{return 1;\}} 的前三个词相同，\code{parseCompUnit} 都会把它们交给 \code{parseFuncDef}。}
+\fnrow{isBType}{回忆稿提醒把分号和左花括号都视为形参结束的信号。这里仅在当前词为 \code{int} 或 \code{char} 时读形参，遇到两者都会跳过，保留原判断。}
+\fnrow{parseFuncDef}{读完右括号后，把原来的 \code{parseBlock()} 换成分号和函数体两种分支。形参部分保留。}
+\begin{listingbox}
+\begin{lstlisting}[style=cpp]
+if(isBType()) {
+    node->addChild(parseFuncFParams());
+}
+node->addChild(parseToken(TokenType::RPARENT));
+if(match(TokenType::SEMICN)) {
+    node->addChild(parseToken(TokenType::SEMICN));
+}
+else {
+    node->addChild(parseBlock());
+}
+\end{lstlisting}
+\end{listingbox}
+
+\tip[验证方法]{在 \code{main} 中拿到语法树后，临时加入 \code{ast->output(cout); return 0;}，先单独核对前端输出。测试完整流程前记得去掉这两句。}
+\begin{listingbox}
+\begin{lstlisting}[style=cpp]
+int f();
+char g(int a[]);
+int main(){return 0;}
+\end{lstlisting}
+\end{listingbox}
+\fnrow{parseCompUnit}{上例有两个 \code{<FuncDef>}，前一行都是 \code{SEMICN ;}。只有主函数带 \code{<Block>}。}
+\fnrow{Parser::expect}{把第一行改成 \code{int f(;}。这里会补右括号，记录 \code{1 j}。分号仍在当前位置，能进入声明分支。}
+
+\continued{例 2　函数声明}{protoir}{函数声明与前向调用}
+\tip[扩展练习]{期中题只考前端。下面另约定允许先声明后定义，签名必须一致，形参可以改名。假设每个声明都有定义，观察 \code{g} 怎样调用尚未读到函数体的 \code{f}。}
+\begin{listingbox}
+\begin{lstlisting}[style=cpp]
+int f(int x);
+int g(){ return f(3); }
+int f(int y){ return y + 1; }
+int main(){ printf("%d", g()); return 0; }
+\end{lstlisting}
+\end{listingbox}
+\semstage[midend/smeAnalyzer.cpp、symbol.hpp]
+\fnrow{visitFuncDef}{先看最后一个孩子是否为 \code{BLOCK}。原实现会新建函数符号并调用 \code{addSymbol}，第二次见到 \code{f} 会报重名。先用 \code{findCurSymbol} 查同名符号，区分首次声明、已有声明和已有定义。}
+\fnrow{FuncSymbol}{保存返回类型、参数类型序列和是否已定义。遇到定义时逐项核对类型及数组属性，允许 \code{x} 改为 \code{y}。同名变量、重复定义和签名不一致按题面报错。}
+\fnrow{visitFuncFParam}{声明只收集形参信息，避免为它创建函数体作用域。定义时换成定义处的参数符号，再进函数体。若复用原函数，要先清空旧参数，防止两份形参被追加到同一个向量。}
+\irstage
+\fnrow{build / createFunc}{生成 \code{g} 时，\code{findVisibleSymbol("f")} 必须能取到已经绑定的函数对象。只跳过声明还不够。下面用两遍遍历解决，代码为伪代码。}
+\begin{listingbox}
+\begin{source}
+第一遍  遍历有 Block 的普通函数定义
+        fn = createFunc(node)
+        symbol->setIRValue(fn)
+        visibleSymbols.insert(symbol.get())
+第二遍  按原顺序生成定义和 main，跳过分号结尾的声明
+        emitFunc 复用第一遍的 fn，main 仍单独创建
+\end{source}
+\end{listingbox}
+\fnrow{emitFunc / enterScope}{在第二遍将每个函数加入 \code{module.functions} 一次。两阶段只为定义进入作用域，保证 \code{allScope} 的游标一致。此时形参名应为 \code{y}，才能找到定义体里的局部符号。}
+\mipsstage
+\fnrow{mipsCall\\mipsFunction}{用 \code{-O0} 查 \code{g} 内的 \code{jal f} 和唯一的 \code{f:} 标签，运行应打印 4。若允许只有声明的外部函数，还需要运行库或链接支持。}
+
+\chaptertitle{自拟例题}{abs}{例 3　一元表达式 abs}
+新增保留字 \code{abs}，接受一个表达式，仍输出 \code{<UnaryExp>}。先练词法和语法。\par
+\begin{listingbox}
+\begin{source}
+UnaryExp → … | 'abs' '(' Exp ')'
+\end{source}
+\end{listingbox}
+
+\lexstage
+\fnrow{RESERVED\_TOKENS}{加上 \code{X(ABSTK, "abs")}。从这一步起，解析器读到的 \code{abs} 由 \code{IDENFR} 变成了 \code{ABSTK}。}
+
+\parsestage
+\fnrow{parseUnaryExp}{在最后的 \code{// PrimaryExp} 之前插入下列分支。括号里调用 \code{parseExp()}，因此允许 \code{abs(1 + 2)}。}
+\begin{listingbox}
+\begin{lstlisting}[style=cpp]
+// 'abs' '(' Exp ')'
+else if(match(TokenType::ABSTK)) {
+    node->addChild(parseToken(TokenType::ABSTK));
+    node->addChild(parseToken(TokenType::LPARENT));
+    node->addChild(parseExp());
+    node->addChild(parseToken(TokenType::RPARENT));
+}
+\end{lstlisting}
+\end{listingbox}
+\fnrow{isExpStart}{在返回条件末尾加 \code{|| match(TokenType::ABSTK)}。实参表可省略，解析器靠首词决定是否读入实参。}
+
+\tip[对照测试]{暂时不改 \code{isExpStart}，在 \code{parseCompUnit()} 返回后检查语法树。把 \code{abs(2)} 从第二个实参换到第一个实参，观察哪一次会进入实参表。}
+\begin{listingbox}
+\begin{source}
+f(1, abs(2));     // 通过
+f(abs(2), 1);     // 先报缺少右括号 j
+\end{source}
+\end{listingbox}
+\fnrow{parseUnaryExp}{在 \code{Ident '(' [FuncRParams] ')'} 分支，读完 \code{f(} 后执行下面的判断。首词是 \code{ABSTK} 时，旧判断返回假，解析器误以为下一个词应该是右括号。}
+\begin{listingbox}
+\begin{lstlisting}[style=cpp]
+if(isExpStart()) {
+    node->addChild(parseFuncRParams());
+}
+node->addChild(parseToken(TokenType::RPARENT));
+\end{lstlisting}
+\end{listingbox}
+\fnrow{parseFuncRParams}{首词是 1 时，已经进入实参表。逗号后的表达式必须存在，所以这里直接调用 \code{parseExp}，能进入新增的分支。}
+补完 \code{isExpStart} 后两行都能通过。再测一次 \code{f();}，空实参表仍应跳过 \code{parseFuncRParams}。\par
+\par
+
+\continued{例 3　一元表达式 abs}{absir}{abs 的类型检查与求值}
+\tip[测试输入]{本题约定 \code{abs} 接受整数标量，结果能用 \code{i32} 表示。测试 \code{abs(get\_int())} 时，输入 \code{-3} 应得到 3。注意检查程序是否只读了一次输入。}
+\semstage
+\fnrow{visitUnaryExp}{四个孩子依次是 \code{abs ( Exp )}。函数调用也可能有四个孩子，但首词是 \code{IDENFR}。用 \code{ABSTK} 区分，先检查节点种类再取词，避免对非叶子节点调用 \code{node2token()}。}
+\begin{listingbox}
+\begin{lstlisting}[style=cpp]
+auto& first = node.getChild(0);
+if (first.getType() == NodeType::TOKEN_NODE &&
+    first.node2token().getType() == TokenType::ABSTK) {
+    auto t = visitExp(node.getChild(2));
+    if (t.is_valid && (t.is_array || t.type != BType::INT)) {
+        Errors.addError(getNodeLine(first), 'e');
+        t.is_valid = false;
+    }
+    return {BType::INT, false, t.is_valid};
+}
+\end{lstlisting}
+\end{listingbox}
+\irstage
+\fnrow{emitUnaryExp}{沿用上面的首词判断。先用 \code{emitExp(node.getChild(2))} 得到 \code{x}。负数乘以 \code{-1}，其余乘以 1。下面五条 IR 中，比较结果先从一位扩成整数，才能参加乘法。}
+\begin{listingbox}
+\begin{source}
+%neg    = icmp slt i32 %x, 0
+%flag   = zext i1 %neg to i32
+%twice  = mul i32 %flag, 2
+%sign   = sub i32 1, %twice
+%result = mul i32 %x, %sign
+\end{source}
+\end{listingbox}
+\fnrow{makeIcmp\\emitBoolToInt}{用 \code{makeIcmp(newValueName(), "slt", x, zero)} 构造比较并插入当前块，再调用 \code{emitBoolToInt}。后三条仿照 \code{emitMulExp} 创建，最后返回乘积。输入 \code{-3} 时依次得到 1、1、2、\code{-1}、3。}
+\fnrow{evalConstExp}{在 \code{UNARY\_EXP} 分支也识别首词，递归算孩子 2，再取绝对值。用全局初值 \code{int n = abs(-3);} 验证，结果应为 3。}
+\mipsstage
+\fnrow{mipsCall / mipsIcmp\\mipsCast / mipsCompute}{沿用输入、比较、扩展与算术翻译。检查 \code{get\_int} 对应的读整数系统调用只出现一次。再测 0 和 7，排除无条件取负。}
+
+\chaptertitle{2025 秋期末第 1 题（回忆版）}{cin}{例 4　输入语句 cin}
+读一个整数写入右侧左值，漏分号报 \code{i}，修改常量报 \code{h}。例如 \code{cin >> a[1];} 等价于本工程的 \code{a[1] = get\_int();}。\par
+\begin{listingbox}
+\begin{source}
+Stmt → … | 'cin' '>>' LVal ';'
+\end{source}
+\end{listingbox}
+
+\lexstage
+\fnrow{RESERVED\_TOKENS}{加 \code{X(CINTK, "cin")}。读完整个名字后查表，\code{cinx} 仍是标识符。}
+\fnrow{DELIMITER\_TOKENS}{加 \code{X(SHR, ">>")}。最长匹配把连续两个大于号识别成一个词，单个大于号仍然是 \code{GRE}。}
+
+\parsestage[frontend/parser.hpp、parser.cpp]
+\fnrow{parseStmt}{在其他关键字语句旁加入下面一行，放在表达式语句的兜底分支前。}
+\begin{listingbox}
+\begin{lstlisting}[style=cpp]
+if(match(TokenType::CINTK)) return parseCinStmt();
+\end{lstlisting}
+\end{listingbox}
+\fnrow{parseCinStmt}{在头文件中声明 \code{Nodeptr parseCinStmt();}，定义放在 \code{parseAssignStmt} 旁。调用 \code{parseLVal()} 读完整个数组元素，只取标识符会把左方括号留给下一次匹配。}
+\begin{listingbox}
+\begin{lstlisting}[style=cpp]
+// Stmt -> 'cin' '>>' LVal ';'
+Nodeptr Parser::parseCinStmt() {
+    auto node = make_unique<Node>(NodeType::STMT);
+    node->addChild(parseToken(TokenType::CINTK));
+    node->addChild(parseToken(TokenType::SHR));
+    node->addChild(parseLVal());
+    node->addChild(parseToken(TokenType::SEMICN));
+    return node;
+}
+\end{lstlisting}
+\end{listingbox}
+\fnrow{isStmtStart}{仿照 \code{PRINTFTK} 增加 \code{match(TokenType::CINTK)}。下面的 \code{return} 后缺分号，必须把下一行的 \code{cin} 留给新的语句。}
+\begin{listingbox}
+\begin{lstlisting}[style=cpp]
+void f(){
+    int x;
+    return
+    cin >> x;
+}
+\end{lstlisting}
+\end{listingbox}
+\code{parseReturnStmt} 看到 \code{CINTK} 后跳过可选表达式，\code{expect} 记下 \code{3 i}。此时 \code{cin} 仍在当前位置，下一次 \code{parseStmt} 可以正常读取它。\par
+\par
+
+\continued{例 4　输入语句 cin}{cinir}{cin 的左值检查与代码生成}
+\tip[核对下标]{赋值语句的左值在下标 0，\code{cin} 的左值在下标 2。语义检查和 IR 生成都要取孩子 2。}
+\begin{listingbox}
+\begin{source}
+a[1] = get_int();    Stmt    [0] LVal   [1] =    [2] Exp    [3] ;
+cin >> a[1];         Stmt    [0] cin    [1] >>   [2] LVal   [3] ;
+\end{source}
+\end{listingbox}
+
+\semstage[midend/smeAnalyzer.hpp、smeAnalyzer.cpp]
+\fnrow{visitStmt}{在关键字分派中添加这一支。}
+\begin{listingbox}
+\begin{source}
+case TokenType::CINTK: visitCinStmt(node); break;
+\end{source}
+\end{listingbox}
+\fnrow{visitCinStmt}{在头文件声明该函数。\code{checkWritableLVal} 先调用 \code{visitLVal} 检查名字与下标，再查常量。未定义由前者报 \code{c}，写常量由后者报 \code{h}，这里无需再查表。}
+\begin{listingbox}
+\begin{lstlisting}[style=cpp]
+void SemAnalyser::visitCinStmt(Node& node) {
+    checkWritableLVal(node.getChild(2));
+}
+\end{lstlisting}
+\end{listingbox}
+
+\irstage[midend/irBuilder.hpp、irBuilder.cpp]
+\fnrow{emitStmt}{下面第一段放在处理 \code{printf} 的分支旁，生成完立即返回。}
+\fnrow{emitCin}{在头文件中声明，第二段是定义。先算地址再读入，和赋值语句同序。\code{makeStore} 传参时值在前、地址在后。}
+\begin{listingbox}
+\begin{lstlisting}[style=cpp]
+if (node.getChild(0).getType() == NodeType::TOKEN_NODE &&
+    node.getChild(0).node2token().getType() == TokenType::CINTK) {
+    emitCin(node);
+    return;
+}
+
+void IRBuilder::emitCin(const Node& node) {
+    auto addr = emitLValAddress(node.getChild(2));
+    auto input = emitCall(createExternalFunc("get_int"), {});
+    curBlock->instructions.push_back(makeStore(input, addr));
+}
+\end{lstlisting}
+\end{listingbox}
+将第 2 页示例第 6 行改为 \code{cin >> a[1];}。下标 1 对应数组的第二个元素。\par
+\begin{listingbox}
+\begin{source}
+%0 = getelementptr [2 x i32], [2 x i32]* %addr.3.a, i32 0, i32 1
+%1 = call i32 @get_int()
+store i32 %1, i32* %0
+\end{source}
+\end{listingbox}
+\mipsstage
+\fnrow{mipsGep / mipsCall\\mipsStore}{沿用原指令。先算基址加 4，读整数用 \code{li \$v0, 5} 和 \code{syscall}，最后把结果写回该地址。输入 37 应打印 37。}
+\par
+
+\chaptertitle{2025 秋期末第 2 题（回忆版）}{range}{例 5　区间求和运算符}
+\code{a -> b} 表示从 \code{a} 到 \code{b} 的连续整数之和，两端均计入，保证 \code{a <= b}。新运算符与乘、除、取模同级，按左结合计算。\par
+\begin{listingbox}
+\begin{source}
+MulExp → UnaryExp | MulExp ('*' | '/' | '%' | '->') UnaryExp
+\end{source}
+\end{listingbox}
+
+\lexstage
+\fnrow{DELIMITER\_TOKENS}{登记 \code{X(LEFTTORIGHTTK, "->")}，沿用回忆稿类别码。先测 \code{a->b}，词法结果中的箭头只占一项。}
+\parsestage
+\fnrow{parseMulExp}{保留函数开头的 \code{parseUnaryExp()}，只给后面的循环增加一个条件。右操作数仍然由一元表达式读入。}
+\begin{listingbox}
+\begin{lstlisting}[style=cpp]
+while(match(TokenType::MULT) || match(TokenType::DIV) ||
+      match(TokenType::MOD) || match(TokenType::LEFTTORIGHTTK)) {
+    node->addChild(parseToken(peek(0).getType()));
+    node->addChild(parseUnaryExp());
+}
+\end{lstlisting}
+\end{listingbox}
+\fnrow{isExpStart}{不加 \code{LEFTTORIGHTTK}。读到箭头时已经有左操作数，它自己不能开始一个表达式。}
+以 \code{2 -> 4 * 3} 为例，同一层的五个孩子按原顺序排列。\par
+\begin{listingbox}
+\begin{source}
+MulExp
+    UnaryExp(2)    ->    UnaryExp(4)    *    UnaryExp(3)
+\end{source}
+\end{listingbox}
+第一轮算出 \code{2 + 3 + 4 = 9}，第二轮得到 \code{9 * 3 = 27}。若把右侧改成 \code{parseExp()}，它会把 \code{* 3} 也读走，右端点就变成了 12。\par
+
+\semstage
+\fnrow{visitBinaryExp}{回忆题没有新增语义错误。对整数端点，直接沿用现有的同型和非数组检查。只有题面另行限制字符时，才对箭头单独加检查。}
+
+\tip[优先级测试]{输入 2 时，先算 \code{2 -> 4} 得 9，再加 1，输出 10。若先算 \code{1 + 2}，输出会变成 7。}
+\begin{listingbox}
+\begin{lstlisting}[style=cpp]
+int main(){
+    int a[2];
+    a[1] = get_int();
+    printf("%d", 1 + a[1] -> 4);
+    return 0;
+}
+\end{lstlisting}
+\end{listingbox}
+
+
+\continued{例 5　区间求和运算符}{rangeir}{区间求和的运行时代码}
+
+\irstage
+\fnrow{emitMulExp}{在取到右操作数 \code{rhs} 后、原有的 \code{auto inst = ...} 之前插入下面的分支。\code{result} 是左端点，两个端点都已求值。即使一端写成 \code{get\_int()}，也只读一次输入。}
+
+\fnrow{binary}{局部函数负责给指令编号、填操作数并插入当前块。依次计算首尾和与项数，再求 \((a+b)(b-a+1)/2\)。这版要求中间结果也能装进有符号 32 位整数。}
+
+\begin{listingbox}
+\begin{lstlisting}[style=cpp]
+if (op == "->") {
+    auto binary = [&](Opcode opCode, ValuePtr a, ValuePtr b) {
+        auto inst = make_shared<Instruction>();
+        inst->opcode = opCode;
+        inst->type = a->type;
+        inst->name = newValueName();
+        inst->operands = {a, b};
+        curBlock->instructions.push_back(inst);
+        return inst;
+    };
+    auto one = makeIntConstant(result->type, 1);
+    auto two = makeIntConstant(result->type, 2);
+    auto sum = binary(Opcode::Add, result, rhs);
+    auto diff = binary(Opcode::Sub, rhs, result);
+    auto count = binary(Opcode::Add, diff, one);
+    auto product = binary(Opcode::Mul, sum, count);
+    result = binary(Opcode::Sdiv, product, two);
+    continue;
+}
+\end{lstlisting}
+\end{listingbox}
+
+最后的 \code{continue} 跳过原有分支，让下一轮继续使用刚算出的 \code{result}。如果写成 \code{return}，上一页的 \code{2 -> 4 * 3} 就会漏掉最后一次乘法。
+
+上页程序输入 2 时，\code{\%3} 是从数组读回的整数。未优化 IR 中的五条指令依次得到 6、2、3、18 和 9。
+
+\begin{listingbox}
+\begin{source}
+%4 = add i32 %3, 4
+%5 = sub i32 4, %3
+%6 = add i32 %5, 1
+%7 = mul i32 %4, %6
+%8 = sdiv i32 %7, 2
+\end{source}
+\end{listingbox}
+
+\tip[另一种写法]{回忆稿还给出循环法。先保存两端，令 \code{i=a}、\code{sum=0}。在循环体累加 \code{i}，比较 \code{i==b}，相等就退出，否则递增并回到循环体。这样 \code{a==b} 时只加一次，也不会在最大整数上再加 1。区间很大时优先考虑公式法。}
+
+\continued{例 5　区间求和运算符}{rangeconst}{常量表达式与整数范围}
+
+\stage{四\quad 中间代码（续）}{midend/irBuilder.cpp}
+把相同的区间和移到函数外面，用它初始化全局变量。即使关闭优化，生成的 \code{main} 中也不会出现前一页的五条算术指令。
+
+\begin{listingbox}
+\begin{lstlisting}[style=cpp]
+int n = 2 -> 4;
+int main(){ printf("%d", n); return 0; }
+\end{lstlisting}
+\end{listingbox}
+
+
+
+\fnrow{emitScalarDef}{全局初值在创建变量时就要算好。这里已经调用 \code{evalConstExp}，保留原调用即可。数组长度也由常量求值函数计算。}
+
+\fnrow{evalConstExp}{在 \code{MUL\_EXP} 中找到 \code{case TokenType::MOD}，在同一层加入下面的分支。这里的 \code{result} 和 \code{rhs} 都是 C++ 整数。}
+
+\begin{listingbox}
+\begin{lstlisting}[style=cpp]
+case TokenType::LEFTTORIGHTTK: {
+    long long n = 1LL * rhs - result + 1;
+    result = static_cast<int>((result + 1LL * rhs) * n / 2);
+    break;
+}
+\end{lstlisting}
+\end{listingbox}
+
+\code{1LL} 让减法和加法从一开始就按 64 位计算，最后再转换到目标类型。运行上面的例子，\code{llvm\_ir\_before.txt} 里应直接出现 \code{@n = global i32 9}。
+
+\tip[溢出示例]{取端点 1000000000 和 1000000001，答案为 2000000001。先乘后除会得到中间值 4000000002，超出有符号 32 位范围。常量分支的 \code{long long} 无法改变运行时的 \code{mul i32}。}
+
+若题目允许这样大的端点，可以用 \(T(x)=x(x+1)/2\)，将区间和写成 \(T(b)-T(a)+a\)。相邻的两个数中必有一个偶数，可以先除这个偶数。用现有的有符号除法和取余指令，计算 \(T(x)\) 的伪代码如下。
+
+\begin{listingbox}
+\begin{source}
+r = srem x, 2
+u = (sdiv x, 2) + int(r == 1)
+v = x + int(r == 0)
+T = u * v
+\end{source}
+\end{listingbox}
+
+负奇数向零截断已得到 \((x+1)/2\)，所以只在余数为 1 时给商加 1。比较用 \code{makeIcmp}，插入后用 \code{emitBoolToInt} 扩为整数。加减乘保留低 32 位时，差值的低位仍正确，最终越界按题面处理。\par
+\mipsstage
+\fnrow{mipsCompute}{基础写法复用 \code{addu}、\code{subu}、\code{mul} 和有符号除法。用 \code{-O0} 检查除以 2 后取商 \code{mflo}。全局常量则由 \code{mipsGlobal} 输出初值 9，不经过这组运算。}
+
+\chaptertitle{往年上机 · 回忆版}{practice}{上机练习 A–D}
+A、B 取自 2023 期末回忆稿。C、D 是 2026 期中同一道编程题的两项要求，拆开练习。下列测试程序为讲义配例。每题从原工程出发，先写修改文件和函数，再翻答案。\par
+
+\stage{A\quad 循环头中的变量声明}{2023 期末第 1 题\quad\hyperref[answers]{答案第 \pno{answers} 页}}
+旧版 \code{for} 的初始化项和更新项都使用 \code{ForStmt}。给原来的赋值形式增加一个候选式，允许基本类型后跟一个变量定义。\par
+\begin{listingbox}
+\begin{source}
+ForStmt → LVal '=' Exp | BType VarDef
+\end{source}
+\end{listingbox}
+\begin{listingbox}
+\begin{lstlisting}[style=cpp]
+int i = 8;
+for (int i = 0; i < 3; i = i + 1) printf("%d", i);
+printf("%d", i);
+\end{lstlisting}
+\end{listingbox}
+练习约定循环头单独成作用域。判断两处打印分别读哪个 \code{i}。若直接调用 \code{parseVarDecl}，循环头里的第一个分号会由谁读走？
+
+\stage{B\quad 双星号运算}{2023 期末第 2 题\quad\hyperref[power]{答案第 \pno{power} 页}}
+在 \code{MulExp} 加入左结合的 \code{**}，与乘除模同级。题中 \code{a ** b} 定义为 \((a+b)^b\)，回忆稿称 \code{b} 为无符号整数。以下配例均在整数范围内。\par
+\begin{listingbox}
+\begin{source}
+2 ** 3 * 2       2 * 3 ** 2       5 ** 0
+\end{source}
+\end{listingbox}
+写出三个结果。再考虑若题面允许 \code{b} 为运行时读入的非负数，能否在编译器的 C++ 循环里直接生成固定条数的乘法？
+
+\stage{C\quad match 表达式}{2026 期中 Q2\quad\hyperref[match]{答案第 \pno{match} 页}}
+在 \code{PrimaryExp} 下增加 \code{MatchExp}。每个分支归约为 \code{MatchArm}，可用数字匹配或默认分支。本练习采用至少一支、至多一个默认分支的记录。\par
+\begin{listingbox}
+\begin{source}
+f(match (x) { when 1 -> 8; otherwise -> 9; }, 0);
+f(0, match (x) { when 1 -> 8; otherwise -> 9; });
+\end{source}
+\end{listingbox}
+为什么只改 \code{parsePrimaryExp} 可能只通过第二行？删掉第一行数字 8 后的分号，应该保留哪个词给下一支？
+
+\stage{D\quad unless 语句}{2026 期中 Q2\quad\hyperref[unless]{答案第 \pno{unless} 页}}
+给 \code{Stmt} 加入 \code{unless ( Cond ) Stmt}。右括号缺失报 \code{j}。写出下面语句的孩子顺序，并考虑上一行的 \code{return} 漏分号时怎样保留这条语句。\par
+\begin{listingbox}
+\begin{lstlisting}[style=cpp]
+unless (x == 0) printf("%d", x);
+\end{lstlisting}
+\end{listingbox}
+
+\chaptertitle{2023 期末第 1 题（回忆版）}{answers}{A　循环头中的变量声明}
+\tip[版本差异]{2023 版已有 \code{for}，只需增加声明分支。你的 2026 工程只有 \code{while}，还要补循环入口。下文的 \code{parseForLoop} 和 \code{parseForStmt} 都是新增函数。}
+\lexstage
+\fnrow{RESERVED\_TOKENS}{旧版沿用原词表。当前工程补 \code{X(FORTK, "for")}。}
+\parsestage[frontend/ast.hpp、parser.hpp、parser.cpp]
+\fnrow{parseStmt\\isStmtStart}{补 \code{FORTK} 分派，外层 \code{parseForLoop} 构造 \code{STMT} 并消费两个分号。内层在 \code{NODE\_TYPES} 登记 \code{FOR\_STMT}，输出 \code{ForStmt}。}
+\begin{listingbox}
+\begin{source}
+for ( [ForStmt] ; [Cond] ; [ForStmt] ) Stmt
+\end{source}
+\end{listingbox}
+\fnrow{parseForStmt}{内层只读下面两种形式。\code{parseVarDecl} 和 \code{parseAssignStmt} 都会多读分号，不能直接调用。}
+\begin{listingbox}
+\begin{lstlisting}[style=cpp]
+auto node = make_unique<Node>(NodeType::FOR_STMT);
+if (isBType()) {
+    node->addChild(parseBType());
+    node->addChild(parseVarDef());
+} else {
+    node->addChild(parseLVal());
+    node->addChild(parseToken(TokenType::ASSIGN));
+    node->addChild(parseExp());
+}
+return node;
+\end{lstlisting}
+\end{listingbox}
+\semstage
+\fnrow{visitStmt\\visitVarDecl}{先 \code{push\_scope()}，声明交给 \code{visitVarDecl}，赋值交给 \code{visitAssignStmt}。检查条件和更新项后，仅在循环体内增加 \code{loopDepth}。最后 \code{pop\_scope()}。}
+\irstage
+\fnrow{emitStmt / emitDef}{进入对应作用域，声明用 \code{emitDef} 处理孩子 1。初始化后依次连接条件、循环体、更新和回边。无条件时直接进循环体。\code{continue} 去更新块，\code{break} 去出口。最后 \code{exitScope()}。}
+\mipsstage
+\fnrow{mipsBr / mipsLoad}{复用跳转和访存。内层打印 012，外层打印 8，合为 \textbf{0128}。}
+
+\chaptertitle{2023 期末第 2 题（回忆版）}{power}{B　双星号运算}
+先沿乘法层从左到右画出归约顺序。这里的底数是两端之和，直接算 \(a^b\) 会从第一步起就出错。\par
+\begin{listingbox}
+\begin{source}
+2 ** 3 * 2    → (2 + 3)^3 * 2  = 250
+2 * 3 ** 2    → (6 + 2)^2      = 64
+5 ** 0        → (5 + 0)^0      = 1
+\end{source}
+\end{listingbox}
+\lexstage
+\fnrow{DELIMITER\_TOKENS}{新增 \code{X(POWTK, "**")}，这里的类别名为示例。当前 \code{read\_op\_or\_delim} 优先尝试较长拼写。检查 \code{2**3} 中间只有一个词，再用 \code{2*3} 验证乘法。}
+\parsestage
+\fnrow{parseMulExp}{在原有循环条件末尾加 \code{|| match(TokenType::POWTK)}。每轮只读一个 \code{UnaryExp}。保留现有 \code{MUL\_EXP} 和 \code{isExpStart}。}
+\semstage
+\fnrow{visitBinaryExp}{本例沿用整数操作数检查。回忆稿只说明右端为无符号整数，无法据此断定一定是编译期常量。不要因此调用 \code{evalConstExp} 强算变量。}
+\irstage
+\fnrow{emitMulExp}{在读完 \code{rhs} 后识别 \code{"**"}。若右端是小的非负整数字面量，可用下面的伪代码。初值取 1，指数为零时自然跳过整个循环。}
+\begin{listingbox}
+\begin{source}
+base = add result, rhs
+power = 1
+repeat b times: power = mul power, base
+result = power
+continue
+\end{source}
+\end{listingbox}
+\fnrow{evalConstExp}{常量初值也要在 \code{MUL\_EXP} 增加同一运算。把原来的 \code{result + rhs} 存为底数，再覆盖 \code{result}，以免下一轮改变底数。}
+\tip[运行时扩展]{若 \code{b} 要到运行时才知道，两个操作数只求值一次。生成条件块检查剩余次数，循环体把累积值乘底数并将次数减一，退出块读回累积值。两个临时量可用 \code{emitLocalAlloca} 分配，名称要唯一。}
+\mipsstage
+\fnrow{mipsCompute / mipsBr}{复用加、乘和跳转。用 \code{-O0} 核对 \code{2 ** 3}，底数应为 5，累积值依次为 1、5、25、125。}
+
+\chaptertitle{2026 期中 Q2（回忆版）}{match}{C　match 表达式}
+\lexstage
+\fnrow{RESERVED\_TOKENS\\DELIMITER\_TOKENS}{依次登记 \code{MATCHTK}、\code{WHENTK}、\code{OTHERWISETK}，箭头用 \code{ARROW}。此处箭头只分隔分支，与例 5 分开测试。}
+\parsestage[frontend/ast.hpp、parser.hpp、parser.cpp]
+\fnrow{NODE\_TYPES}{新增 \code{MATCH\_EXP} 和 \code{MATCH\_ARM}。输出名称为 \code{MatchExp} 和 \code{MatchArm}，复用普通归约。}
+\fnrow{parsePrimaryExp\\isExpStart}{在 \code{parseNumber()} 前识别 \code{MATCHTK}，调用 \code{parseMatchExp}。首实参还要过 \code{isExpStart}，漏加就会误判为空表。逗号后直接进 \code{parseExp}，所以第二行能通过。}
+\fnrow{parseMatchExp}{读 \code{match ( Exp )} 和左花括号。用 \code{parseToken} 补缺失的右括号并报 \code{j}。以下代码读取至少一支。}
+\begin{listingbox}
+\begin{lstlisting}[style=cpp]
+node->addChild(parseMatchArm());
+while (match(TokenType::WHENTK) ||
+       match(TokenType::OTHERWISETK)) {
+    node->addChild(parseMatchArm());
+}
+node->addChild(parseToken(TokenType::RBRACE));
+\end{lstlisting}
+\end{listingbox}
+\fnrow{parseMatchArm}{读关键字，仅在 \code{when} 后调用 \code{parseNumber()}。再依次读箭头、表达式和分号。8 后缺分号报该行 \code{i}，保留 \code{otherwise}。}
+\tip[题面差异]{按 zhp 的记录练习。若题面写 \code{Cond}，改用 \code{parseCond()}。若允许零支，去掉循环前的首次读取。期中考到此处。}
+\semstage
+\fnrow{visitExp}{扩展约定选择值和各支结果为整数，有一个默认分支。增加 \code{MATCH\_EXP} 分派，逐支检查结果。默认分支少一个数字，结果在孩子 2，普通分支在孩子 3。}
+\irstage
+\fnrow{emitExp}{选择值只算一次。逐个比较 \code{when}，命中才求值并写入同一个临时槽。都未命中时走默认支，汇合后加载结果。}
+\mipsstage
+\fnrow{mipsIcmp / mipsBr}{沿用比较、分支和访存。取 \code{x=1} 得 8，取 \code{x=2} 得 9。}
+
+\chaptertitle{2026 期中 Q2（回忆版）}{unless}{D　unless 语句}
+同一题里的 \code{match} 要从表达式入口进入，\code{unless} 则占一整条语句。比较这两个入口，能解释为什么修改的首词判断也不同。\par
+\lexstage
+\fnrow{RESERVED\_TOKENS}{登记 \code{X(UNLESSTK, "unless")}。括号直接复用。测试 \code{unless1}，完整名字仍应识别为标识符。}
+\parsestage[frontend/parser.hpp、parser.cpp]
+\fnrow{parseStmt\\isStmtStart}{在 \code{IFTK} 旁添加 \code{UNLESSTK} 分派，转到新函数。同步修改 \code{isStmtStart}，让 \code{parseReturnStmt} 在前一行漏分号时跳过可选表达式。}
+\fnrow{parseUnlessStmt}{在头文件声明，定义放在 \code{parseIfStmt} 旁。只读一条语句，没有额外的 \code{else} 部分，语法输出仍以 \code{<Stmt>} 收尾。}
+\begin{listingbox}
+\begin{lstlisting}[style=cpp]
+Nodeptr Parser::parseUnlessStmt() {
+    auto node = make_unique<Node>(NodeType::STMT);
+    node->addChild(parseToken(TokenType::UNLESSTK));
+    node->addChild(parseToken(TokenType::LPARENT));
+    node->addChild(parseCond());
+    node->addChild(parseToken(TokenType::RPARENT));
+    node->addChild(parseStmt());
+    return node;
+}
+\end{lstlisting}
+\end{listingbox}
+\tip[错误恢复]{把测试改成 \code{unless (x == 0 printf("\%d", x);}。读完 0 缺右括号，报 0 所在行的 \code{j}。补括号后当前词仍是 \code{printf}。期中题到这里结束，以下约定条件为假时执行语句。}
+\semstage
+\fnrow{visitStmt}{在关键字分派中将 \code{UNLESSTK} 交给已有的 \code{visitIfStmt}。它按类型遍历孩子，能找到下标 2 的条件和下标 4 的语句。}
+\irstage
+\fnrow{emitStmt / emitUnless}{创建 \code{body} 和 \code{end}，调用 \code{emitCond(node.getChild(2), end, body)}。真边直接去出口，假边才进入语句。切到 \code{body} 后生成孩子 4，若块未终结就补跳转，最后切到 \code{end}。}
+\mipsstage
+\fnrow{mipsBr}{沿用分支翻译。令 \code{x=0}，不打印。令 \code{x=3}，打印 3。如果结果相反，先核对传给 \code{emitCond} 的两个目标。}
+
+\chaptertitle{2025 秋期末第 3、4 题（回忆版）}{review}{优化与函数传参}
+\stage{第 3 题\quad 代码优化}{main.cpp}
+据回忆稿，两个测试点按运行周期排名，还要提交优化前后的中间代码和目标代码。在 \code{code/} 下放好 \code{testfile.txt}，在 PowerShell 中执行下面的命令。\par
+\begin{listingbox}
+\begin{source}
+& '.\build\Compiler.exe' -O1 --dump-opt
+\end{source}
+\end{listingbox}
+\fnrow{LLVM IR\\MIPS}{核对 \code{llvm\_ir\_before.txt}、\code{llvm\_ir\_after.txt} 以及 \code{mips\_before.txt}、\code{mips\_after.txt}。先确认本次无报错，再核对文件时间，避免交到上次的输出。}
+\stage{第 4 题\quad 第五个实参}{backend/codeGen/codeGen.cpp}
+题目假定前四个整数参数依次进 \code{\$a0} 到 \code{\$a3}。第五个放到调用者预留的栈参数区。具体偏移要看是否为前四个参数预留栈槽，以及被调函数是否已经移动栈指针。\par
+\tip[工程实测]{本工程对普通函数的参数统一走栈。下面是配例和 \code{-O0} 的汇编节选。调用前的 \code{16(\$sp)} 和进入 \code{f} 后的 \code{48(\$sp)} 指向同一地址。}
+\begin{listingbox}
+\begin{lstlisting}[style=cpp]
+int f(int a,int b,int c,int d,int e){ return e; }
+int main(){ printf("%d", f(1,2,3,4,5)); return 0; }
+\end{lstlisting}
+\end{listingbox}
+\begin{listingbox}
+\begin{source}
+li $t0, 5
+sw $t0, 16($sp)
+jal f
+    ...
+f:
+    addi $sp, $sp, -32
+    ...
+    lw $t0, 48($sp)
+\end{source}
+\end{listingbox}
+\fnrow{mipsCall / loadValue}{第五个实参下标为 4，写入偏移为 \(4\times4=16\)。读取时加上 \code{frame.frameSize()}，本例为 \(32+16=48\)。}
+\subhead{题目出处与版本说明}
+{\fontsize{11.4}{16.8}\selectfont
+\fnrow{2023}{youuu666《BUAA 编译技术 期末上机考试题》（12 月 25 日截图，\href{https://icode.best/i/514110396786710}{同文转载}）。\href{https://github.com/DouyaBula/SysY_Compiler}{当年基础文法}用于核对循环头。}
+\fnrow{2025}{题号按 \href{https://lucky-sheltered-boy.github.io/2026/01/19/2025-\%E5\%8C\%97\%E8\%88\%AA\%E7\%BC\%96\%E8\%AF\%91\%E5\%8E\%9F\%E7\%90\%86\%E6\%9C\%9F\%E4\%B8\%AD\%E6\%9C\%9F\%E6\%9C\%AB\%E9\%A2\%98\%E7\%9B\%AE\%E5\%9B\%9E\%E9\%A1\%BE/}{lucky-sheltered-boy 的回顾}。\href{https://jiangshiyi0822.github.io/2026/01/11/BUAA-Compiler-2025/}{Chères étoile} 另记为独立的 \code{FuncStmt} 和 \(a<b\)。本讲义沿用前者的 \code{FuncDef} 和 \(a\le b\)。}
+\fnrow{2026}{\href{https://pppphop.github.io/posts/2026\%E7\%BC\%96\%E8\%AF\%91\%E6\%8A\%80\%E6\%9C\%AF\%E6\%9C\%9F\%E4\%B8\%AD\%E4\%B8\%8A\%E6\%9C\%BA\%E8\%AF\%95\%E9\%A2\%98/}{zhp 的题面整理}与 \href{https://samuflore.top/posts/6701fe23/}{SamuFlore 的 Q2} 都使用 \code{Exp}，分支数下限记录不同。\href{https://michsong.com/posts/compiler/midtest/}{Michael Song 的回忆}写作 \code{Cond}，并提到实参首词漏判。}
+\par}
+
+\chaptertitle{自拟专题 · 后端扩展}{xor}{补充　位异或}
+\code{1 + 2 \textasciicircum{} 3 * 2} 的乘法先得 6，接着 \code{2 \textasciicircum{} 6} 得 4，最后加 1 得 \textbf{5}。在加法层与乘法层之间插入一层，就能保证这个顺序。
+\par
+\tip[题目来源]{2025 年回忆稿只在总结里提到可以练习新增异或指令。这里的优先级、类型限制和测试表达式都是为练习设计的。}\par
+\lexstage
+\fnrow{DELIMITER\_TOKENS}{加入 \code{X(XORTK, "\textasciicircum{}")}。它是二元运算符，不能作为实参的第一个词，保留原有的 \code{isExpStart}。}
+\parsestage[frontend/ast.hpp、ast.cpp、parser.hpp、parser.cpp]
+\begin{listingbox}
+\begin{source}
+AddExp → XorExp { ('+' | '-') XorExp }
+XorExp → MulExp { '^' MulExp }
+\end{source}
+\end{listingbox}
+\fnrow{NODE\_TYPES\\Node::output}{登记 \code{X(XOR\_EXP, XorExp)}，在 \code{recur} 的判断中加入新节点。\code{a \textasciicircum{} b \textasciicircum{} c} 应输出三次 \code{<XorExp>}，分别对应首项和两次归约。}
+\fnrow{parseAddExp}{函数开头和循环内原本都调用 \code{parseMulExp()}。两处都换成 \code{parseXorExp()}，否则加号右侧遇到异或就会提前结束。}
+\fnrow{parseXorExp}{在头文件声明，再在 \code{parser.cpp} 定义。没有异或时也要保留只含一个乘法项的新节点。}
+\begin{listingbox}
+\begin{lstlisting}[style=cpp]
+Nodeptr Parser::parseXorExp() {
+    auto node = make_unique<Node>(NodeType::XOR_EXP);
+    node->addChild(parseMulExp());
+    while(match(TokenType::XORTK)) {
+        node->addChild(parseToken(TokenType::XORTK));
+        node->addChild(parseMulExp());
+    }
+    return node;
+}
+\end{lstlisting}
+\end{listingbox}
+\semstage
+\fnrow{visitExp}{在 \code{ADD\_EXP} 和 \code{MUL\_EXP} 旁加入 \code{XOR\_EXP}，一同交给 \code{visitBinaryExp}。}
+\fnrow{visitBinaryExp}{在遍历操作符的循环内，把异或要求整数的条件并入原类型检查。只有一个孩子时直接保留其类型。例如 \code{char c;} 后的 \code{c} 也会经过这一层，不能仅凭节点种类就报错。}
+
+\continued{补充　位异或}{xorir}{从 xor 指令到 MIPS}
+\irstage[midend/llvm/instruction.hpp、instruction.cpp]
+\fnrow{Opcode / makeXor}{枚举加入 \code{Xor}。在头文件声明下面的函数，源文件中仿照 \code{makeAnd} 构造。这里的结果为 \code{i32}，不能沿用布尔类型。}
+\begin{listingbox}
+\begin{lstlisting}[style=cpp]
+// %result = xor i32 <op1>, <op2>
+shared_ptr<Instruction> makeXor(string result, ValuePtr a, ValuePtr b) {
+    auto inst = make_shared<Instruction>();
+    inst->name = result;
+    inst->opcode = Opcode::Xor;
+    inst->type.kind = Kind::Integer;
+    inst->operands = {a, b};
+    return inst;
+}
+\end{lstlisting}
+\end{listingbox}
+\fnrow{Instruction::toString}{在二元运算的 \code{case} 列表增加 \code{Opcode::Xor}。选择 \code{operation} 时也补上 \code{"xor"}，否则会落到原来的默认值 \code{"or"}。}
+\tip[接入指令]{在 \code{midend/irBuilder.hpp} 声明 \code{emitXorExp}，回到 \code{irBuilder.cpp} 完成下面两处改动。工厂只创建指令，调用者负责把它插入基本块。}
+\fnrow{emitExp / emitXorExp}{按节点种类分派给新函数。第一个孩子直接求值，每次读到异或再创建一条指令。最后的 \code{result} 交给加法层。}
+\begin{listingbox}
+\begin{lstlisting}[style=cpp]
+ValuePtr IRBuilder::emitXorExp(const Node& node) {
+    auto result = emitExp(node.getChild(0));
+    for (int i = 1; i < node.getChildren().size(); i += 2) {
+        auto rhs = emitExp(node.getChild(i + 1));
+        auto inst = makeXor(newValueName(), result, rhs);
+        curBlock->instructions.push_back(inst);
+        result = inst;
+    }
+    return result;
+}
+\end{lstlisting}
+\end{listingbox}
+\fnrow{evalConstExp}{与 \code{ADD\_EXP}、\code{MUL\_EXP} 共用循环。内层加 \code{case TokenType::XORTK: result \textasciicircum{}= rhs; break;}，全局初值才能算出 5。}
+\mipsstage
+\fnrow{mipsInstruction\\mipsCompute}{将 \code{Opcode::Xor} 分派给 \code{mipsCompute}，在后者的分支中设 \code{operation = "xor"} 并 \code{break}。沿用现有的寄存器读取和结果保存。}
+用 \code{-O0} 编译 \code{1 + get\_int() \textasciicircum{} 3 * 2}，输入 2。检查 IR 中有 \code{xor i32}、汇编中有 \code{xor}，输出应为 5。若误用了 \code{or}，结果是 7。\par
+\end{document}
