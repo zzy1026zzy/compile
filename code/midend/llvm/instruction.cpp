@@ -15,14 +15,6 @@ namespace midend {
         return "%" + name;
     }
 
-    string BasicBlock::ref() const {
-        return "%" + name;
-    }
-
-    string Function::ref() const {
-        return "@" + name;
-    }
-
     string Instruction::toString() const {
         switch (opcode) {
             case Opcode::Add:
@@ -151,12 +143,20 @@ namespace midend {
         throw std::runtime_error("Unsupported IR opcode");
     }
 
+    string BasicBlock::ref() const {
+        return "%" + name;
+    }
+
     string BasicBlock::toString() const {
         string result = name + ":\n";
         for (const auto& instruction : instructions) {
             result += "  " + instruction->toString() + "\n";
         }
         return result;
+    }
+
+    string Function::ref() const {
+        return "@" + name;
     }
 
     string Function::toString() const {
@@ -179,15 +179,6 @@ namespace midend {
     }
 
     // ------------- 构造指令工厂 ------------- 
-
-    // %result = phi <ty> [ <value>, <predecessor> ], ...
-    shared_ptr<Instruction> makePhi(string result, Type type) {
-        auto inst = make_shared<Instruction>();
-        inst->opcode = Opcode::Phi;
-        inst->name = result;
-        inst->type = type;
-        return inst;
-    }
 
     // %result = alloca <T>
     shared_ptr<Instruction> makeAlloca(string result, Type storageType) {
@@ -251,10 +242,7 @@ namespace midend {
 
         // 对于数组类型，添加一个0索引
         if (base->type.kind == Kind::IntArray || base->type.kind == Kind::CharArray) {
-            auto zeroIndex = make_shared<ConstantInt>();
-            zeroIndex->type.kind = Kind::Integer;
-            zeroIndex->value = 0;
-            inst->operands.push_back(zeroIndex);
+            inst->operands.push_back(makeIntConstant(Type{Kind::Integer}, 0));
         }
         inst->operands.push_back(index);
 
@@ -267,6 +255,15 @@ namespace midend {
         return inst;
     }
 
+    // %result = <opcode> <ty> <op1>, <op2>
+    shared_ptr<Instruction> makeBinary(string result, Opcode opcode, ValuePtr op1, ValuePtr op2) {
+        auto inst = make_shared<Instruction>();
+        inst->name = result;
+        inst->opcode = opcode;
+        inst->type = op1->type;
+        inst->operands = {op1, op2};
+        return inst;
+    }
 
     // %result = or i1 <op1>, <op2>
     shared_ptr<Instruction> makeOr(string result, ValuePtr op1, ValuePtr op2) {
@@ -331,6 +328,15 @@ namespace midend {
             inst->operands.push_back(casePair.first);  // case value
             inst->operands.push_back(casePair.second); // case destination block
         }
+        return inst;
+    }
+
+    // %result = phi <ty> [ <value>, <predecessor> ], ...
+    shared_ptr<Instruction> makePhi(string result, Type type) {
+        auto inst = make_shared<Instruction>();
+        inst->opcode = Opcode::Phi;
+        inst->name = result;
+        inst->type = type;
         return inst;
     }
 }

@@ -471,10 +471,7 @@ namespace midend {
             if (initExp != nullptr) {
                 ValuePtr initVal;
                 if (isConst) {
-                    auto initial = make_shared<ConstantInt>();
-                    initial->type = allocaInst->type;
-                    initial->value = constValue;
-                    initVal = initial;
+                    initVal = makeIntConstant(allocaInst->type, constValue);
                 } 
                 else {
                     initVal = emitExp(*initExp);
@@ -495,10 +492,10 @@ namespace midend {
         const bool isStatic = symbol->isStatic();
         const auto initKind = isConst ? NodeType::CONST_INIT_VAL
                                       : NodeType::INIT_VAL;
-        const auto arrayKind = (symbol->getBType() == BType::INT) ? 
-                             Kind::IntArray : Kind::CharArray;
-        
-        
+        const auto arrayKind = (symbol->getBType() == BType::INT) ?
+                               Kind::IntArray : Kind::CharArray;
+        const Type elementType{arrayKind == Kind::IntArray ? Kind::Integer : Kind::Char};
+
         // 获取数组大小
         int arraySize;
         arraySize = evalConstExp(node.getChild(2)).value;
@@ -554,23 +551,18 @@ namespace midend {
             // 初始化数组的值
             vector<ValuePtr> initValues;
             for (int i = 0; i < arraySize; ++i) {
-                auto constant  = make_shared<ConstantInt>();
-                constant ->type.kind = (arrayKind == Kind::IntArray) ? 
-                                        Kind::Integer : Kind::Char;
-                constant->value = 0;
-                
+                int value = 0;
+
                 // 字符串初始化
-                if (hasStringInit) {
-                    if (i < initBytes.size()) {
-                        constant->value = static_cast<unsigned char>(initBytes[i]);
-                    }
+                if (hasStringInit && i < initBytes.size()) {
+                    value = static_cast<unsigned char>(initBytes[i]);
                 }
                 // 列表初始化
                 else if (i < initExps.size()) {
-                    constant->value = evalConstExp(*initExps[i]).value;
+                    value = evalConstExp(*initExps[i]).value;
                 }
 
-                initValues.push_back(constant);
+                initValues.push_back(makeIntConstant(elementType, value));
             }
 
             auto globalArray = makeGlobal(globalName, globalType, initValues, isStatic, isConst);
@@ -580,9 +572,6 @@ namespace midend {
 
         // 非静态局部变量
         else {
-            Kind elementKind = (arrayKind == Kind::IntArray)
-                       ? Kind::Integer : Kind::Char;
-
             auto allocaInst = emitLocalAlloca(name, Type{arrayKind, arraySize});
             symbol->setIRValue(allocaInst);
 
@@ -591,38 +580,27 @@ namespace midend {
                 for (int i = 0; i < arraySize; ++i) {
                     ValuePtr initValue;
 
-                    // 初值情况一： InitVal → '{' [ Exp { ',' Exp } ] '}'
+                    // 初值情况一： InitVal → StringConst
                     if(hasStringInit) {
-                        auto constant = make_shared<ConstantInt>();
-                        constant->type.kind = Kind::Char;
-                        constant->value = static_cast<size_t>(i) < initBytes.size()
+                        int value = static_cast<size_t>(i) < initBytes.size()
                             ? static_cast<unsigned char>(initBytes[i]) : 0;
-                        initValue = constant;
+                        initValue = makeIntConstant(elementType, value);
                     }
                     // 初值情况二： InitVal → '{' [ Exp { ',' Exp } ] '}'
                     else if(i < initExps.size()) {
                         if (isConst) {
-                            auto constInt = make_shared<ConstantInt>();
-                            constInt->type.kind = elementKind;
-                            constInt->value = evalConstExp(*initExps[i]).value;
-                            initValue = constInt;
+                            initValue = makeIntConstant(elementType, evalConstExp(*initExps[i]).value);
                         } 
                         else {
                             initValue = emitExp(*initExps[i]);
                         }
                     } 
                     else {
-                        auto zeroValue  = make_shared<ConstantInt>();
-                        zeroValue ->type.kind = elementKind;
-                        zeroValue ->value = 0;
-                        initValue = zeroValue;
+                        initValue = makeIntConstant(elementType, 0);
                     }
 
                     // 生成gep指令, i32 i（indexValue）
-                    auto indexValue = make_shared<ConstantInt>();
-                    indexValue->type.kind = Kind::Integer;
-                    indexValue->value = i;
-
+                    auto indexValue = makeIntConstant(Type{Kind::Integer}, i);
                     auto gepInst = makeGep(newValueName(), allocaInst, indexValue);
                     curBlock->instructions.push_back(gepInst);
 
@@ -949,9 +927,7 @@ namespace midend {
 
             // 如果value不是布尔类型，生成icmp指令进行比较
             if (value->type.kind != Kind::Bool) {
-                auto zeroValue = make_shared<ConstantInt>();
-                zeroValue->type = value->type;
-                zeroValue->value = 0;
+                auto zeroValue = makeIntConstant(value->type, 0);
 
                 // 生成icmp指令
                 auto icmpInst = makeIcmp(newValueName(), "ne", value, zeroValue);
@@ -1042,15 +1018,10 @@ namespace midend {
 
             case NodeType::NUMBER: {
                 const auto token = node.getChild(0).node2token();
-                auto constant = make_shared<ConstantInt>();
                 if (token.getType() == TokenType::INTCON) {
-                    constant->value = stoi(token.getWord());
-                    constant->type.kind = Kind::Integer;
-                } else {
-                    constant->value = decodeCharLiteral(token.getWord());
-                    constant->type.kind = Kind::Char;
+                    return makeIntConstant(Type{Kind::Integer}, stoi(token.getWord()));
                 }
-                return constant;
+                return makeIntConstant(Type{Kind::Char}, decodeCharLiteral(token.getWord()));
             }
 
             // 表达式中使用 LVal：从变量地址读取值，生成 load 指令
@@ -1066,10 +1037,7 @@ namespace midend {
                     }
                     // 数组：返回数组首元素地址，生成Gep指令
                     if (kind == Kind::IntArray || kind == Kind::CharArray) {
-                        auto zeroIndex  = make_shared<ConstantInt>();
-                        zeroIndex ->value = 0;
-                        zeroIndex ->type = {Kind::Integer};
-
+                        auto zeroIndex = makeIntConstant(Type{Kind::Integer}, 0);
                         auto gepInst = makeGep(newValueName(), address, zeroIndex);
                         curBlock->instructions.push_back(gepInst);
                         return gepInst;
@@ -1118,36 +1086,17 @@ namespace midend {
                 return value;
             }
 
-            auto zero = make_shared<ConstantInt>();
-            zero->value = 0;
-            zero->type = value->type;
-            auto inst = make_shared<Instruction>();
-            inst->name = newValueName();
-
+            auto zero = makeIntConstant(value->type, 0);
             // '-' 生成减法指令，0 - value
             if (op == TokenType::MINU) {
-                inst->opcode = Opcode::Sub;
-                inst->type = value->type;
-                inst->operands = {zero, value};
-                curBlock->instructions.push_back(inst);
-                return inst;
+                return emitBinary(Opcode::Sub, zero, value);
             }
 
             // '!' 测试 x 是否为零，再把 i1 扩展成 int
             if (op == TokenType::NOT) {
-                inst->opcode = Opcode::Icmp;
-                inst->type.kind = Kind::Bool;
-                inst->operands = {value, zero};
-                inst->cond = "eq";
+                auto inst = makeIcmp(newValueName(), "eq", value, zero);
                 curBlock->instructions.push_back(inst);
-
-                auto result = make_shared<Instruction>();
-                result->opcode = Opcode::Zext;
-                result->type.kind = Kind::Integer;
-                result->name = newValueName();
-                result->operands = {inst};
-                curBlock->instructions.push_back(result);
-                return result;
+                return emitBoolToInt(inst);
             }
         }
 
@@ -1218,71 +1167,48 @@ namespace midend {
         return inst;
     }
 
+    // 生成二元算术指令，返回值可直接作为下一条指令的操作数
+    ValuePtr IRBuilder::emitBinary(Opcode opcode, ValuePtr lhs, ValuePtr rhs) {
+        auto inst = makeBinary(newValueName(), opcode, lhs, rhs);
+        curBlock->instructions.push_back(inst);
+        return inst;
+    }
+
     ValuePtr IRBuilder::emitAddExp(const Node& node) {
-        // AddExp: Add 或 Sub
+        // AddExp → MulExp { ('+' | '-') MulExp }
         ValuePtr result = emitExp(node.getChild(0));
         for (int i = 1; i < node.getChildren().size(); i += 2) {
-            string op = node.getChild(i).node2token().getWord();
+            const auto op = node.getChild(i).node2token().getType();
             ValuePtr rhs = emitExp(node.getChild(i + 1));
 
-            auto inst = make_shared<Instruction>();
-
-            // operands[0],[1] 分别为左右操作数
-            inst->operands.push_back(result);
-            inst->operands.push_back(rhs);
-            inst->name = newValueName();
-            inst->type.kind = result->type.kind;
-            if (op == "+") {
-                inst->opcode = Opcode::Add;
-            } 
-            else if (op == "-") {
-                inst->opcode = Opcode::Sub;
-            }            
-
-            curBlock->instructions.push_back(inst);
-            result = inst;
+            Opcode opcode;
+            switch (op) {
+                case TokenType::PLUS: opcode = Opcode::Add; break;
+                case TokenType::MINU: opcode = Opcode::Sub; break;
+                default: throw runtime_error("Unsupported additive operator");
+            }
+            result = emitBinary(opcode, result, rhs);
         }
         return result;
     }
 
     ValuePtr IRBuilder::emitMulExp(const Node& node) {
-        // MulExp: Mul 或 Div 或 Rem
+        // MulExp → UnaryExp { ('*' | '/' | '%') UnaryExp }
         ValuePtr result = emitExp(node.getChild(0));
         for (int i = 1; i < node.getChildren().size(); i += 2) {
-            string op = node.getChild(i).node2token().getWord();
+            const auto op = node.getChild(i).node2token().getType();
             ValuePtr rhs = emitExp(node.getChild(i + 1));
 
-            auto inst = make_shared<Instruction>();
-
-            // operands[0],[1] 分别为左右操作数
-            inst->operands.push_back(result);
-            inst->operands.push_back(rhs);
-            inst->name = newValueName();
-            inst->type.kind = result->type.kind;
-
-            // 需要区分int有符号和char无符号的除法和取余
-            if (op == "*") {
-                inst->opcode = Opcode::Mul;
-            } 
-            else if (op == "/") {
-                if (inst->type.kind == Kind::Integer) {
-                    inst->opcode = Opcode::Sdiv; // 使用有符号除法
-                } 
-                else {
-                    inst->opcode = Opcode::Udiv; // 使用无符号除法
-                }
-            }            
-            else if (op == "%") {
-                if (inst->type.kind == Kind::Integer) {
-                    inst->opcode = Opcode::Srem; // 使用有符号取余
-                } 
-                else {
-                    inst->opcode = Opcode::Urem; // 使用无符号取余
-                }
+            // int 使用有符号除法和取余，char 使用无符号除法和取余
+            const bool isInt = result->type.kind == Kind::Integer;
+            Opcode opcode;
+            switch (op) {
+                case TokenType::MULT: opcode = Opcode::Mul; break;
+                case TokenType::DIV:  opcode = isInt ? Opcode::Sdiv : Opcode::Udiv; break;
+                case TokenType::MOD:  opcode = isInt ? Opcode::Srem : Opcode::Urem; break;
+                default: throw runtime_error("Unsupported multiplicative operator");
             }
-
-            curBlock->instructions.push_back(inst);
-            result = inst;
+            result = emitBinary(opcode, result, rhs);
         }
         return result;
     }

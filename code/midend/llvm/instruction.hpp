@@ -92,6 +92,10 @@ namespace midend {
     shared_ptr<Instruction> makeGep(
         string result, ValuePtr base, ValuePtr index);
 
+    // %result = <opcode> <ty> <op1>, <op2>
+    // 同型二元算术指令：add、sub、mul、sdiv、udiv、srem、urem
+    shared_ptr<Instruction> makeBinary(string result, Opcode opcode, ValuePtr op1, ValuePtr op2);
+
     // <res> = or <ty> <op1>, <op2>
     shared_ptr<Instruction> makeOr(string result, ValuePtr op1, ValuePtr op2);
 

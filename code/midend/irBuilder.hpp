@@ -40,6 +40,7 @@ public:
     bool isBlockTerminated(const BlockPtr& block) const;
 
     // 表达式辅助函数
+    // 注意！如果计算有新增指令，也需要在 evalConstExp 同样加入修改
     ConstExpResult evalConstExp(const Node& node);
     ValuePtr emitBoolToInt(ValuePtr value);
 
@@ -74,6 +75,7 @@ public:
     ValuePtr emitUnaryExp(const Node& node);
     ValuePtr emitCall(const FunctionPtr& function,
                             const vector<ValuePtr>& args);
+    ValuePtr emitBinary(Opcode opcode, ValuePtr lhs, ValuePtr rhs);
     ValuePtr emitAddExp(const Node& node);
     ValuePtr emitMulExp(const Node& node);
     ValuePtr emitLValAddress(const Node& node);
