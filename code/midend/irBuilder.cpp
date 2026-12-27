@@ -2,6 +2,7 @@
 
 #include "irBuilder.hpp"
 #include <stdexcept>
+#include <stdlib.h>
 
 using namespace std;
 using namespace frontend;
@@ -230,6 +231,7 @@ namespace midend {
                 
                 for (int i = 1; i < node.getChildren().size(); i += 2) {
                     const auto op = node.getChild(i).node2token().getType();
+                    // 常数获取逻辑
                     const int rhs = evalConstExp(node.getChild(i + 1)).value;
                     switch (op) {
                         case TokenType::PLUS: result += rhs; break;
@@ -237,6 +239,19 @@ namespace midend {
                         case TokenType::MULT: result *= rhs; break;
                         case TokenType::DIV:  result /= rhs; break;
                         case TokenType::MOD:  result %= rhs; break;
+                        case TokenType::POWTK:
+                            if(rhs == 0) {
+                                result = 1;
+                            }
+                            else {
+                                // rhs - 1个mul指令
+                                auto under = result + rhs;
+                                result = under;
+                                for(int i = 0; i < rhs - 1; i++) {
+                                    result *= under;
+                                }
+                            }
+                            break;
                     }
                     if (resultType == Kind::Char) {
                         result &= 0xFF; // 保证结果在0-255范围内
@@ -1202,6 +1217,27 @@ namespace midend {
             // int 使用有符号除法和取余，char 使用无符号除法和取余
             const bool isInt = result->type.kind == Kind::Integer;
             Opcode opcode;
+
+            if(op == TokenType::POWTK) {
+                // 可以用 evalConstExp 计算获取 Value 的常数值
+                int mulTimes = evalConstExp(node.getChild(i + 1)).value;
+
+                if(mulTimes == 0) {
+                    // 赋值为0
+                    if(mulTimes == 0) {
+                        result = makeIntConstant(result->type, 1);
+                    }
+                }
+                else {
+                    auto under = emitBinary(Opcode::Add, result, rhs);
+                    result = under;
+                    for(int i = 0; i < mulTimes - 1; i++) {
+                        result = emitBinary(Opcode::Mul, result, under);
+                    }
+                }
+                continue;
+            }
+
             switch (op) {
                 case TokenType::MULT: opcode = Opcode::Mul; break;
                 case TokenType::DIV:  opcode = isInt ? Opcode::Sdiv : Opcode::Udiv; break;

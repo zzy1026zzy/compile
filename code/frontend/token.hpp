@@ -30,7 +30,8 @@ namespace frontend {
     X(LBRACE, "{")         \
     X(RBRACE, "}")         \
     X(ASSIGN, "=")          \
-    X(COLON, ":")
+    X(COLON, ":")           \
+    X(POWTK, "**")
 
     #define RESERVED_TOKENS     \
     X(CONSTTK, "const")       \
