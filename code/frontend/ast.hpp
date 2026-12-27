@@ -50,6 +50,7 @@ namespace frontend {
         X(LAND_EXP, LAndExp)                       \
         X(LOR_EXP, LOrExp)                         \
         X(CONST_EXP, ConstExp)                     \
+        X(FOR_STMT, ForStmt)                       \
         \
         /* 叶节点保存token信息 */ \
         X(TOKEN_NODE, TokenNode)

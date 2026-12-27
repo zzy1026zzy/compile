@@ -48,7 +48,8 @@ namespace frontend {
     X(PRINTFTK, "printf")  \
     X(SWITCHTK, "switch") \
     X(CASETK, "case") \
-    X(DEFAULTTK, "default")
+    X(DEFAULTTK, "default") \
+    X(FORTK, "for") 
 
     #define OTHER_TOKENS  \
     X(IDENFR, Ident)    \

@@ -127,7 +127,7 @@ namespace frontend {
             match(TokenType::BREAKTK) || match(TokenType::CONTINUETK) ||
             match(TokenType::RETURNTK) || match(TokenType::PRINTFTK) ||
             match(TokenType::ELSETK) || match(TokenType::CASETK) ||
-            match(TokenType::DEFAULTTK);
+            match(TokenType::DEFAULTTK) || match(TokenType::FORTK);
     }
 
     // --------------- 核心解析部分 ---------------
@@ -392,6 +392,9 @@ namespace frontend {
         else if(match(TokenType::PRINTFTK)) {
             return parsePrintfStmt();
         }
+        else if(match(TokenType::FORTK)) {
+            return parseFor();
+        }
 
         // Stmt → [Exp] ';'
         auto node = make_unique<Node>(NodeType::STMT);
@@ -402,6 +405,39 @@ namespace frontend {
             node->addChild(parseExp()); // Exp
             node->addChild(parseToken(TokenType::SEMICN));
         }
+        return node;
+    }
+
+    // Stmt → 'for' '(' [ForStmt] ';' [Cond] ';' [ForStmt] ')' Stmt
+    Nodeptr Parser::parseFor() {
+        auto node = make_unique<Node>(NodeType::STMT);
+        node->addChild(parseToken(TokenType::FORTK));
+        node->addChild(parseToken(TokenType::LPARENT));
+
+        if(isAssignStmt()) { // LVal = Exp ;
+            node->addChild(parseForStmt());
+        }
+        node->addChild(parseToken(TokenType::SEMICN));
+
+        if(isExpStart() && !isAssignStmt()) {
+            node->addChild(parseCond());
+        }
+        node->addChild(parseToken(TokenType::SEMICN));
+
+        if(isAssignStmt()) { // LVal = Exp ;
+            node->addChild(parseForStmt());
+        }
+        node->addChild(parseToken(TokenType::RPARENT));
+        node->addChild(parseStmt());
+        
+        return node;
+    }
+
+    Nodeptr Parser::parseForStmt() {
+        auto node = make_unique<Node>(NodeType::FOR_STMT);
+        node->addChild(parseLVal());
+        node->addChild(parseToken(TokenType::ASSIGN));
+        node->addChild(parseExp());
         return node;
     }
 

@@ -324,6 +324,10 @@ namespace midend {
                 case TokenType::PRINTFTK:
                     visitPrintfStmt(node);
                     break;
+                // 解析for语句
+                case TokenType::FORTK:
+                    visitForStmt(node);
+                    break;
                 default:
                     analyzeChildren(node);
                     break;
@@ -337,6 +341,23 @@ namespace midend {
         }
         else if (first.getType() == NodeType::EXP) {
             visitExp(first);
+        }
+    }
+
+    // Stmt → 'for' '(' [ForStmt] ';' [Cond] ';' [ForStmt] ')' Stmt
+    void SemAnalyser::visitForStmt(Node& node) {
+        for(auto& child : node.getChildren()) {
+            if(child->getType() == NodeType::FOR_STMT) {
+                visitAssignStmt(*child);
+            }
+            else if(child->getType() == NodeType::COND) {
+                visitExp(*child);
+            }
+            else if(child->getType() == NodeType::STMT) {
+                loopDepth++;
+                analyze(*child);
+                loopDepth--;
+            }
         }
     }
 

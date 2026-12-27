@@ -713,6 +713,13 @@ namespace midend {
             return;
         }
 
+        // Stmt → 'for' '(' [ForStmt] ';' [Cond] ';' [ForStmt] ')' Stmt
+        if (node.getChild(0).getType() == NodeType::TOKEN_NODE &&
+            node.getChild(0).node2token().getType() == TokenType::FORTK) {
+            emitFor(node);
+            return;
+        }
+
         // Stmt → Exp ';'
         for (const auto& childPtr : node.getChildren()) {
             auto& child = *childPtr;
@@ -720,6 +727,91 @@ namespace midend {
                 emitExp(child);
             }
         }
+    }
+
+    void IRBuilder::emitFor(const Node& node) {
+        // Stmt → 'for' '(' [ForStmt] ';' [Cond] ';' [ForStmt] ')' Stmt
+        const Node* init = nullptr;
+        const Node* cond = nullptr;
+        const Node* step = nullptr;
+        const Node* body = nullptr;
+
+        // 第一阶段：提取初始化、条件、更新和循环体节点
+        int flag = 0;
+        for(auto& child : node.getChildren()) {
+            if(child->getType() == NodeType::TOKEN_NODE && child->node2token().getType() == TokenType::SEMICN) {
+                flag++;
+            }
+
+            if(child->getType() == NodeType::FOR_STMT) {
+                if(flag == 0) {
+                    init = child.get();
+                }
+                else {
+                    step = child.get();
+                }
+            }
+            else if(child->getType() == NodeType::COND) {
+                cond = child.get();
+            }
+            else if(child->getType() == NodeType::STMT) {
+                body = child.get();
+            }
+        }
+        
+        // 建立四个作用域
+        auto condBlock = createBlock("for_cond");
+        auto stepBlock = createBlock("for_step");
+        auto bodyBlock = createBlock("for_body");
+        auto endBlock = createBlock("for_end");
+
+        // 第二阶段：按照文法顺序依次加入
+        // init
+        if(init) {
+            emitForStmt(*init);
+        }
+        curBlock->instructions.push_back(makeBr(condBlock));
+
+        // cond
+        startBlock(condBlock);
+        if(cond) {
+            emitCond(*cond, bodyBlock, endBlock);
+        }
+        else {
+            curBlock->instructions.push_back(makeBr(bodyBlock));
+        }
+
+        // step
+        startBlock(stepBlock);
+        if(step) {
+            emitForStmt(*step);
+        }
+        curBlock->instructions.push_back(makeBr(condBlock));
+
+        // body
+        startBlock(bodyBlock);
+        breakTargets.push_back(endBlock);
+        continueTargets.push_back(stepBlock);
+        emitStmt(*body);
+
+        if (!isBlockTerminated(curBlock)) {
+            curBlock->instructions.push_back(makeBr(stepBlock));
+        }
+
+        continueTargets.pop_back();
+        breakTargets.pop_back();
+
+        //end
+        startBlock(endBlock);
+    }
+
+    void IRBuilder::emitForStmt(const Node& node) {
+        auto address = emitLValAddress(node.getChild(0));
+        auto value = emitExp(node.getChild(2));
+
+        auto storeInst = makeStore(value, address);
+        curBlock->instructions.push_back(storeInst);
+        return;
     }
 
     void IRBuilder::emitPrintf(const Node& node) {
