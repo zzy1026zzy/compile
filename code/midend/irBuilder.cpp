@@ -2,6 +2,7 @@
 
 #include "irBuilder.hpp"
 #include <stdexcept>
+#include <iostream>
 
 using namespace std;
 using namespace frontend;
@@ -237,6 +238,9 @@ namespace midend {
                         case TokenType::MULT: result *= rhs; break;
                         case TokenType::DIV:  result /= rhs; break;
                         case TokenType::MOD:  result %= rhs; break;
+                        case TokenType::LEFTTORIGHTTK:  
+                            result = (result + rhs) * (rhs - result + 1) / 2;
+                            break;
                     }
                     if (resultType == Kind::Char) {
                         result &= 0xFF; // 保证结果在0-255范围内
@@ -1246,14 +1250,76 @@ namespace midend {
     }
 
     ValuePtr IRBuilder::emitMulExp(const Node& node) {
-        // MulExp: Mul 或 Div 或 Rem
+        // MulExp: Mul 或 Div 或 Rem 或 LEFTTORIGHTTK
+        // LEFTTORIGHTTK: a->b = (a+b)*(b-a+1)/2
+        // cout << "emitMulExp\n";
         ValuePtr result = emitExp(node.getChild(0));
         for (int i = 1; i < node.getChildren().size(); i += 2) {
             string op = node.getChild(i).node2token().getWord();
             ValuePtr rhs = emitExp(node.getChild(i + 1));
 
-            auto inst = make_shared<Instruction>();
+            // a = result
+            // b = rhs
+            if(op == "->") {
+                // cout << "emit op == -> \n";
+                // inst1 = result+rhs
+                auto inst1 = make_shared<Instruction>();
+                inst1->operands.push_back(result);
+                inst1->operands.push_back(rhs);
+                inst1->name = newValueName();
+                inst1->type.kind = result->type.kind;
+                inst1->opcode = Opcode::Add;
+                curBlock->instructions.push_back(inst1);
 
+                // inst2 = rhs-result
+                auto inst2 = make_shared<Instruction>();
+                inst2->operands.push_back(rhs);
+                inst2->operands.push_back(result);
+                inst2->name = newValueName();
+                inst2->type.kind = result->type.kind;
+                inst2->opcode = Opcode::Sub;
+                curBlock->instructions.push_back(inst2);
+
+                // inst3 = inst2 + 1
+                auto oneValue = make_shared<ConstantInt>();
+                oneValue ->type.kind = result->type.kind;
+                oneValue ->value = 1;
+
+                auto inst3 = make_shared<Instruction>();
+                inst3->operands.push_back(inst2);
+                inst3->operands.push_back(oneValue);
+                inst3->name = newValueName();
+                inst3->type.kind = result->type.kind;
+                inst3->opcode = Opcode::Add;
+                curBlock->instructions.push_back(inst3);
+
+                // inst4 = inst1 * inst3
+                auto inst4 = make_shared<Instruction>();
+                inst4->operands.push_back(inst1);
+                inst4->operands.push_back(inst3);
+                inst4->name = newValueName();
+                inst4->type.kind = result->type.kind;
+                inst4->opcode = Opcode::Mul;
+                curBlock->instructions.push_back(inst4);
+
+                // inst5 = inst4 / 2
+                auto twoValue = make_shared<ConstantInt>();
+                twoValue ->type.kind = result->type.kind;
+                twoValue ->value = 2;
+
+                auto inst5 = make_shared<Instruction>();
+                inst5->operands.push_back(inst4);
+                inst5->operands.push_back(twoValue);
+                inst5->name = newValueName();
+                inst5->type.kind = result->type.kind;
+                inst5->opcode = Opcode::Sdiv;
+                curBlock->instructions.push_back(inst5);
+
+                result = inst5;
+                continue;
+            }
+
+            auto inst = make_shared<Instruction>();
             // operands[0],[1] 分别为左右操作数
             inst->operands.push_back(result);
             inst->operands.push_back(rhs);

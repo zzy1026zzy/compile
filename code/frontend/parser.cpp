@@ -597,7 +597,8 @@ namespace frontend {
     Nodeptr Parser::parseMulExp() {
         auto node = make_unique<Node>(NodeType::MUL_EXP);
         node->addChild(parseUnaryExp());
-        while(match(TokenType::MULT) || match(TokenType::DIV) || match(TokenType::MOD)) {
+        while(match(TokenType::MULT) || match(TokenType::DIV) 
+            || match(TokenType::MOD) || match(TokenType::LEFTTORIGHTTK)) {
             node->addChild(parseToken(peek(0).getType()));
             node->addChild(parseUnaryExp());
         }

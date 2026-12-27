@@ -623,28 +623,28 @@ if (first.getType() == NodeType::TOKEN_NODE &&
 \fnrow{mipsCall / mipsIcmp\\mipsCast / mipsCompute}{沿用输入、比较、扩展与算术翻译。检查 \code{get\_int} 对应的读整数系统调用只出现一次。再测 0 和 7，排除无条件取负。}
 
 \chaptertitle{2025 秋期末第 1 题（回忆版）}{cin}{例 4　输入语句 cin}
-读一个整数写入右侧左值，漏分号报 \code{i}，修改常量报 \code{h}。例如 \code{cin >> a[1];} 等价于本工程的 \code{a[1] = get\_int();}。\par
+\code{cin >> a[1];} 从标准输入读一个整数，写入数组的第二个元素。在这份编译器里，它和 \code{a[1] = get\_int();} 的效果相同。\par
 \begin{listingbox}
 \begin{source}
 Stmt → … | 'cin' '>>' LVal ';'
+LVal → Ident [ '[' Exp ']' ]
 \end{source}
 \end{listingbox}
+\tip[错误处理]{回忆题要求检查缺分号 \code{i} 和修改常量 \code{h}。本次模拟另加类型检查 \code{e}，只允许写入可修改的 \code{int} 变量或 \code{int} 数组的单个元素。标准输入保证是合法整数。}
 
 \lexstage
-\fnrow{RESERVED\_TOKENS}{加 \code{X(CINTK, "cin")}。读完整个名字后查表，\code{cinx} 仍是标识符。}
-\fnrow{DELIMITER\_TOKENS}{加 \code{X(SHR, ">>")}。最长匹配把连续两个大于号识别成一个词，单个大于号仍然是 \code{GRE}。}
+\fnrow{RESERVED\_TOKENS}{在 \code{DEFAULTTK} 后加 \code{X(CINTK, "cin")}。读完整个名字再查表，\code{cinx} 仍是标识符。}
+\fnrow{DELIMITER\_TOKENS}{在 \code{COLON} 后加 \code{X(SHR, ">>")}。两处原来的末行都要补续行符。最长匹配会把 \code{>>} 识别成一个 \code{SHR}，单独的 \code{>} 仍是 \code{GRE}。}
+\tip[复盘]{如果连 \code{int main} 都输出成了 \code{CHARTK int}、\code{ELSETK main}，先完整重编译一次。两张表同时决定枚举值和输出名称，旧的目标文件可能还在按改动前的编号解释同一个词。}
 
 \parsestage[frontend/parser.hpp、parser.cpp]
-\fnrow{parseStmt}{在其他关键字语句旁加入下面一行，放在表达式语句的兜底分支前。}
+\fnrow{parseStmt}{在 \code{PRINTFTK} 分支之后接入 \code{CINTK}。在头文件中把 \code{parseCinStmt} 声明放在 \code{parseStmt} 和 \code{parseAssignStmt} 之间。}
 \begin{listingbox}
 \begin{lstlisting}[style=cpp]
-if(match(TokenType::CINTK)) return parseCinStmt();
-\end{lstlisting}
-\end{listingbox}
-\fnrow{parseCinStmt}{在头文件中声明 \code{Nodeptr parseCinStmt();}，定义放在 \code{parseAssignStmt} 旁。调用 \code{parseLVal()} 读完整个数组元素，只取标识符会把左方括号留给下一次匹配。}
-\begin{listingbox}
-\begin{lstlisting}[style=cpp]
-// Stmt -> 'cin' '>>' LVal ';'
+else if(match(TokenType::CINTK)) {
+    return parseCinStmt();
+}
+
 Nodeptr Parser::parseCinStmt() {
     auto node = make_unique<Node>(NodeType::STMT);
     node->addChild(parseToken(TokenType::CINTK));
@@ -655,47 +655,56 @@ Nodeptr Parser::parseCinStmt() {
 }
 \end{lstlisting}
 \end{listingbox}
-\fnrow{isStmtStart}{仿照 \code{PRINTFTK} 增加 \code{match(TokenType::CINTK)}。下面的 \code{return} 后缺分号，必须把下一行的 \code{cin} 留给新的语句。}
-\begin{listingbox}
-\begin{lstlisting}[style=cpp]
-void f(){
-    int x;
-    return
-    cin >> x;
-}
-\end{lstlisting}
-\end{listingbox}
-\code{parseReturnStmt} 看到 \code{CINTK} 后跳过可选表达式，\code{expect} 记下 \code{3 i}。此时 \code{cin} 仍在当前位置，下一次 \code{parseStmt} 可以正常读取它。\par
-\par
+\fnrow{parseCinStmt}{用 \code{parseLVal()} 一次读完 \code{a[1]}。末尾缺分号时，\code{parseToken} 调用的 \code{expect} 在左值结束行报 \code{i}，并保留下一条语句的首词。}
+\fnrow{isStmtStart}{在末尾补上 \code{|| match(TokenType::CINTK)}。如果上一行只有 \code{return} 且漏了分号，\code{parseReturnStmt} 据此跳过可选的 \code{Exp}，在 \code{return} 所在行报 \code{i}。下一行的 \code{cin} 仍交给 \code{parseStmt}。}
 
-\continued{例 4　输入语句 cin}{cinir}{cin 的左值检查与代码生成}
-\tip[核对下标]{赋值语句的左值在下标 0，\code{cin} 的左值在下标 2。语义检查和 IR 生成都要取孩子 2。}
+\continued{例 4　输入语句 cin}{cinsem}{cin 的左值与错误处理}
+\semstage[midend/smeAnalyzer.hpp、smeAnalyzer.cpp]
+\fnrow{visitStmt}{在按首词分派的 \code{switch} 中加入 \code{CINTK}，传入整棵 \code{Stmt}。在头文件的 \code{visitPrintfStmt} 后声明 \code{visitCinStmt}。}
 \begin{listingbox}
 \begin{source}
 a[1] = get_int();    Stmt    [0] LVal   [1] =    [2] Exp    [3] ;
 cin >> a[1];         Stmt    [0] cin    [1] >>   [2] LVal   [3] ;
 \end{source}
 \end{listingbox}
-
-\semstage[midend/smeAnalyzer.hpp、smeAnalyzer.cpp]
-\fnrow{visitStmt}{在关键字分派中添加这一支。}
-\begin{listingbox}
-\begin{source}
-case TokenType::CINTK: visitCinStmt(node); break;
-\end{source}
-\end{listingbox}
-\fnrow{visitCinStmt}{在头文件声明该函数。\code{checkWritableLVal} 先调用 \code{visitLVal} 检查名字与下标，再查常量。未定义由前者报 \code{c}，写常量由后者报 \code{h}，这里无需再查表。}
+\fnrow{visitCinStmt}{赋值语句从孩子 0 取左值。输入语句的前两个孩子是 \code{cin} 和 \code{>>}，所以语义分析和中间代码都从孩子 2 取 \code{LVal}。}
 \begin{listingbox}
 \begin{lstlisting}[style=cpp]
+case TokenType::CINTK:
+    visitCinStmt(node);
+    break;
+
 void SemAnalyser::visitCinStmt(Node& node) {
-    checkWritableLVal(node.getChild(2));
+    Node& lval = node.getChild(2);
+    ExprInfo LValType = checkWritableLVal(lval);
+
+    if (LValType.is_valid &&
+        (LValType.is_array || LValType.type != BType::INT)) {
+        Errors.addError(getNodeLine(lval), 'e');
+    }
 }
 \end{lstlisting}
 \end{listingbox}
+\fnrow{checkWritableLVal}{先调 \code{visitLVal} 检查名字和下标。名字未定义报 \code{c}，给普通变量加下标报 \code{e}。再查符号是否为常量，写常量在标识符所在行报 \code{h}。}
+\fnrow{ExprInfo}{对 \code{int a[2]}，\code{a} 的 \code{is\_array} 为真，\code{a[1]} 的为假。再看元素类型，\code{char} 变量和 \code{char} 数组元素都不能接收整数。这几种类型不匹配都在左值标识符所在行报 \code{e}。}
+\tip[复盘]{写成 \code{char c;} 再执行 \code{cin >> c[0];} 时，\code{visitLVal} 已经报过一次 \code{e}，返回的类型仍是 \code{CHAR}。最初直接比较类型，同一行又报了一次 \code{e}。和 \code{visitAssignStmt} 一样，先判断 \code{is\_valid}，左值合法时才继续检查输入类型。}
+\begin{listingbox}
+\begin{source}
+int main() {                    error.txt
+    const int a = 1;            5 h
+    int b;                      6 i
+    char ch;                    7 e
+    cin >> a;
+    cin >> b
+    cin >> ch;
+    return 0;
+}
+\end{source}
+\end{listingbox}
 
+\continued{例 4　输入语句 cin}{cinir}{cin 的中间代码与目标代码}
 \irstage[midend/irBuilder.hpp、irBuilder.cpp]
-\fnrow{emitStmt}{下面第一段放在处理 \code{printf} 的分支旁，生成完立即返回。}
-\fnrow{emitCin}{在头文件中声明，第二段是定义。先算地址再读入，和赋值语句同序。\code{makeStore} 传参时值在前、地址在后。}
+\fnrow{emitStmt}{在 \code{switch} 分支之后、表达式语句之前判断首词。在头文件的 \code{emitCaseStmt} 后声明 \code{emitCin}。}
 \begin{listingbox}
 \begin{lstlisting}[style=cpp]
 if (node.getChild(0).getType() == NodeType::TOKEN_NODE &&
@@ -705,164 +714,186 @@ if (node.getChild(0).getType() == NodeType::TOKEN_NODE &&
 }
 
 void IRBuilder::emitCin(const Node& node) {
-    auto addr = emitLValAddress(node.getChild(2));
-    auto input = emitCall(createExternalFunc("get_int"), {});
-    curBlock->instructions.push_back(makeStore(input, addr));
+    auto getInt = createExternalFunc("get_int");
+    vector<ValuePtr> args;
+
+    auto address = emitLValAddress(node.getChild(2));
+    auto value = emitCall(getInt, args);
+
+    auto storeInst = makeStore(value, address);
+    curBlock->instructions.push_back(storeInst);
+    return;
 }
 \end{lstlisting}
 \end{listingbox}
-将第 2 页示例第 6 行改为 \code{cin >> a[1];}。下标 1 对应数组的第二个元素。\par
+\fnrow{emitLValAddress}{和赋值语句一样，先求左值地址。若写成 \code{cin >> a[get\_int()];}，先读下标，再读要存的数。依次输入 1 和 2，最终写入的是 \code{a[1] = 2}。}
+\fnrow{emitCall}{\code{getInt} 是函数对象，\code{value} 是调用结果。\code{get\_int()} 没有形参，所以 \code{args} 留空。调用指令由 \code{emitCall} 自己加入当前基本块。}
+\fnrow{makeStore}{输入目标的地址用在这里。\code{makeStore(value, address)} 只构造指令，还要把 \code{storeInst} 加入当前基本块，后面的 \code{load} 才能读到输入值。}
+\tip[复盘]{调试时先用 \code{-O0}。在 \code{main} 中声明 \code{int a[2];}，执行 \code{cin >> a[1];}，对照 \code{llvm\_ir.txt} 看下面三行。\code{\%0} 是地址，\code{\%1} 是读到的整数，最后一行把两者联系起来。}
 \begin{listingbox}
 \begin{source}
-%0 = getelementptr [2 x i32], [2 x i32]* %addr.3.a, i32 0, i32 1
+%0 = getelementptr [2 x i32], [2 x i32]* %addr.2.a, i32 0, i32 1
 %1 = call i32 @get_int()
 store i32 %1, i32* %0
 \end{source}
 \end{listingbox}
 \mipsstage
-\fnrow{mipsGep / mipsCall\\mipsStore}{沿用原指令。先算基址加 4，读整数用 \code{li \$v0, 5} 和 \code{syscall}，最后把结果写回该地址。输入 37 应打印 37。}
-\par
+\fnrow{mipsGep / mipsCall\\mipsStore}{后端沿用已有指令。先算出数组首地址加 4，再用 \code{li \$v0, 5} 和 \code{syscall} 读整数，最后写回元素地址。用 \code{printf("\%d\textbackslash n", a[1]);} 验证，输入 37 应打印 37。}
 
 \chaptertitle{2025 秋期末第 2 题（回忆版）}{range}{例 5　区间求和运算符}
-\code{a -> b} 表示从 \code{a} 到 \code{b} 的连续整数之和，两端均计入，保证 \code{a <= b}。新运算符与乘、除、取模同级，按左结合计算。\par
+\code{a -> b} 表示从整数 \code{a} 加到整数 \code{b}，两端都计入，保证 \code{a <= b}。例如 \code{2 -> 5} 的值是 \(2+3+4+5=14\)。箭头与乘、除、取模同级，按左结合计算。\par
 \begin{listingbox}
 \begin{source}
 MulExp → UnaryExp | MulExp ('*' | '/' | '%' | '->') UnaryExp
 \end{source}
 \end{listingbox}
-
 \lexstage
-\fnrow{DELIMITER\_TOKENS}{登记 \code{X(LEFTTORIGHTTK, "->")}，沿用回忆稿类别码。先测 \code{a->b}，词法结果中的箭头只占一项。}
+\fnrow{DELIMITER\_TOKENS}{给原来末行的 \code{X(COLON, ":")} 补上续行符，再加 \code{X(LEFTTORIGHTTK, "->")}。用 \code{2->5} 测试，\code{lexer.txt} 中间一行应为 \code{LEFTTORIGHTTK ->}。单独的减号仍按 \code{MINU} 处理。}
 \parsestage
-\fnrow{parseMulExp}{保留函数开头的 \code{parseUnaryExp()}，只给后面的循环增加一个条件。右操作数仍然由一元表达式读入。}
+\fnrow{parseMulExp}{保留开头的 \code{parseUnaryExp()}，在循环里把箭头和乘、除、取模放在一起。读到一个运算符后，只读右边的一个 \code{UnaryExp}。}
 \begin{listingbox}
 \begin{lstlisting}[style=cpp]
-while(match(TokenType::MULT) || match(TokenType::DIV) ||
-      match(TokenType::MOD) || match(TokenType::LEFTTORIGHTTK)) {
-    node->addChild(parseToken(peek(0).getType()));
+Nodeptr Parser::parseMulExp() {
+    auto node = make_unique<Node>(NodeType::MUL_EXP);
     node->addChild(parseUnaryExp());
+    while(match(TokenType::MULT) || match(TokenType::DIV)
+        || match(TokenType::MOD) || match(TokenType::LEFTTORIGHTTK)) {
+        node->addChild(parseToken(peek(0).getType()));
+        node->addChild(parseUnaryExp());
+    }
+    return node;
 }
 \end{lstlisting}
 \end{listingbox}
-\fnrow{isExpStart}{不加 \code{LEFTTORIGHTTK}。读到箭头时已经有左操作数，它自己不能开始一个表达式。}
-以 \code{2 -> 4 * 3} 为例，同一层的五个孩子按原顺序排列。\par
-\begin{listingbox}
-\begin{source}
-MulExp
-    UnaryExp(2)    ->    UnaryExp(4)    *    UnaryExp(3)
-\end{source}
-\end{listingbox}
-第一轮算出 \code{2 + 3 + 4 = 9}，第二轮得到 \code{9 * 3 = 27}。若把右侧改成 \code{parseExp()}，它会把 \code{* 3} 也读走，右端点就变成了 12。\par
-
+\fnrow{isExpStart}{箭头左边已经有一个操作数，箭头本身不能作为表达式的开头。这里不用补判断。}
+\tip[结合顺序]{用 \code{2 * 3 -> 8} 测试。三个操作数都在同一个 \code{MulExp} 中，先算 \(2\times3=6\)，再算 \(6+7+8=21\)。换成 \code{1 -> 2 -> 5}，第一轮得到 3，第二轮从 3 加到 5，结果为 12。}
 \semstage
-\fnrow{visitBinaryExp}{回忆题没有新增语义错误。对整数端点，直接沿用现有的同型和非数组检查。只有题面另行限制字符时，才对箭头单独加检查。}
-
-\tip[优先级测试]{输入 2 时，先算 \code{2 -> 4} 得 9，再加 1，输出 10。若先算 \code{1 + 2}，输出会变成 7。}
+\fnrow{visitBinaryExp}{本题沿用原有错误处理。左、右操作数依次交给 \code{visitExp}，未定义的名字报 \code{c}。一端是数组或两端类型不一致，在运算符所在行报 \code{e}。}
 \begin{listingbox}
 \begin{lstlisting}[style=cpp]
-int main(){
-    int a[2];
-    a[1] = get_int();
-    printf("%d", 1 + a[1] -> 4);
+int main() {
+    int sum = 2 -> b;
     return 0;
 }
 \end{lstlisting}
 \end{listingbox}
+第 2 行的 \code{b} 未定义，\code{error.txt} 只输出 \code{2 c}。把 \code{b} 换成字符常量 \code{'a'}，则输出 \code{2 e}。\par
 
-
-\continued{例 5　区间求和运算符}{rangeir}{区间求和的运行时代码}
-
+\continued{例 5　区间求和运算符}{rangeir}{emitMulExp 中的首尾和与项数}
 \irstage
-\fnrow{emitMulExp}{在取到右操作数 \code{rhs} 后、原有的 \code{auto inst = ...} 之前插入下面的分支。\code{result} 是左端点，两个端点都已求值。即使一端写成 \code{get\_int()}，也只读一次输入。}
-
-\fnrow{binary}{局部函数负责给指令编号、填操作数并插入当前块。依次计算首尾和与项数，再求 \((a+b)(b-a+1)/2\)。这版要求中间结果也能装进有符号 32 位整数。}
-
+\fnrow{emitMulExp}{在循环里找到 \code{ValuePtr rhs = emitExp(node.getChild(i + 1));}。此时 \code{result} 是左端点，\code{rhs} 是右端点。在创建普通乘除指令之前加一个分支。}
 \begin{listingbox}
 \begin{lstlisting}[style=cpp]
-if (op == "->") {
-    auto binary = [&](Opcode opCode, ValuePtr a, ValuePtr b) {
-        auto inst = make_shared<Instruction>();
-        inst->opcode = opCode;
-        inst->type = a->type;
-        inst->name = newValueName();
-        inst->operands = {a, b};
-        curBlock->instructions.push_back(inst);
-        return inst;
-    };
-    auto one = makeIntConstant(result->type, 1);
-    auto two = makeIntConstant(result->type, 2);
-    auto sum = binary(Opcode::Add, result, rhs);
-    auto diff = binary(Opcode::Sub, rhs, result);
-    auto count = binary(Opcode::Add, diff, one);
-    auto product = binary(Opcode::Mul, sum, count);
-    result = binary(Opcode::Sdiv, product, two);
+if(op == "->") {
+    auto inst1 = make_shared<Instruction>();
+    inst1->operands.push_back(result);
+    inst1->operands.push_back(rhs);
+    inst1->name = newValueName();
+    inst1->type.kind = result->type.kind;
+    inst1->opcode = Opcode::Add;
+    curBlock->instructions.push_back(inst1);
+
+    auto inst2 = make_shared<Instruction>();
+    inst2->operands.push_back(rhs);
+    inst2->operands.push_back(result);
+    inst2->name = newValueName();
+    inst2->type.kind = result->type.kind;
+    inst2->opcode = Opcode::Sub;
+    curBlock->instructions.push_back(inst2);
+
+    auto oneValue = make_shared<ConstantInt>();
+    oneValue ->type.kind = result->type.kind;
+    oneValue ->value = 1;
+
+    auto inst3 = make_shared<Instruction>();
+    inst3->operands.push_back(inst2);
+    inst3->operands.push_back(oneValue);
+    inst3->name = newValueName();
+    inst3->type.kind = result->type.kind;
+    inst3->opcode = Opcode::Add;
+    curBlock->instructions.push_back(inst3);
+\end{lstlisting}
+\end{listingbox}
+\fnrow{inst1 / inst2}{求和公式为 \((a+b)(b-a+1)/2\)。先用 \code{Add} 生成首尾和，再用 \code{Sub} 生成端点之差。两条指令的操作数顺序正好相反，减法先放 \code{rhs}，再放 \code{result}。}
+\fnrow{oneValue / inst3}{从 2 加到 5，一共要加 4 项。\code{inst2} 的值是 3，还要加上常数 1。这个 1 和左端点同类型，直接作为操作数交给 \code{inst3}，无需单独插入基本块。}
+\tip[端点求值]{若写成 \code{get\_int() -> get\_int()}，输入 2 和 5，输出应为 14。首尾和与端点差都用到 \code{result} 和 \code{rhs}，直接复用这两个值。再调一次 \code{emitExp} 就会多读一次输入。}
+
+\continued{例 5　区间求和运算符}{rangeproduct}{emitMulExp 中的乘除与连续运算}
+\stage{四\quad 中间代码（续）}{midend/irBuilder.cpp}
+\fnrow{inst4 / inst5}{接着上一页的分支，用 \code{inst1} 乘以 \code{inst3}，再除以 2。这里按有符号整数求和，最后一条指令选 \code{Sdiv}。用 \code{-5 -> -2} 测试，输出应为 \code{-14}。}
+\begin{listingbox}
+\begin{lstlisting}[style=cpp]
+    auto inst4 = make_shared<Instruction>();
+    inst4->operands.push_back(inst1);
+    inst4->operands.push_back(inst3);
+    inst4->name = newValueName();
+    inst4->type.kind = result->type.kind;
+    inst4->opcode = Opcode::Mul;
+    curBlock->instructions.push_back(inst4);
+
+    auto twoValue = make_shared<ConstantInt>();
+    twoValue ->type.kind = result->type.kind;
+    twoValue ->value = 2;
+
+    auto inst5 = make_shared<Instruction>();
+    inst5->operands.push_back(inst4);
+    inst5->operands.push_back(twoValue);
+    inst5->name = newValueName();
+    inst5->type.kind = result->type.kind;
+    inst5->opcode = Opcode::Sdiv;
+    curBlock->instructions.push_back(inst5);
+
+    result = inst5;
     continue;
 }
 \end{lstlisting}
 \end{listingbox}
-
-最后的 \code{continue} 跳过原有分支，让下一轮继续使用刚算出的 \code{result}。如果写成 \code{return}，上一页的 \code{2 -> 4 * 3} 就会漏掉最后一次乘法。
-
-上页程序输入 2 时，\code{\%3} 是从数组读回的整数。未优化 IR 中的五条指令依次得到 6、2、3、18 和 9。
-
+\tip[复盘]{\code{result = inst5;} 把这轮求和的结果留给下一轮。\code{continue} 跳过下面原有的乘除模分支。以 \code{1 + 2 -> 5 * 2 - 1} 为例，先算出 14，再乘以 2，最后得到 28。如果直接 \code{return}，同一层的 \code{* 2} 就漏掉了。}
+用正确样例中的 \code{int sum = 2 -> 5;} 对照 \code{-O0} 的 \code{llvm\_ir.txt}。\code{inst1} 到 \code{inst5} 依次得到 7、3、4、28、14。最后的 \code{store} 由变量初始化逻辑生成。\par
 \begin{listingbox}
 \begin{source}
-%4 = add i32 %3, 4
-%5 = sub i32 4, %3
-%6 = add i32 %5, 1
-%7 = mul i32 %4, %6
-%8 = sdiv i32 %7, 2
+%0 = add i32 2, 5
+%1 = sub i32 5, 2
+%2 = add i32 %1, 1
+%3 = mul i32 %0, %2
+%4 = sdiv i32 %3, 2
+store i32 %4, i32* %addr.2.sum
 \end{source}
 \end{listingbox}
 
-\tip[另一种写法]{回忆稿还给出循环法。先保存两端，令 \code{i=a}、\code{sum=0}。在循环体累加 \code{i}，比较 \code{i==b}，相等就退出，否则递增并回到循环体。这样 \code{a==b} 时只加一次，也不会在最大整数上再加 1。区间很大时优先考虑公式法。}
-
-\continued{例 5　区间求和运算符}{rangeconst}{常量表达式与整数范围}
-
+\continued{例 5　区间求和运算符}{rangeconst}{evalConstExp 与目标代码}
 \stage{四\quad 中间代码（续）}{midend/irBuilder.cpp}
-把相同的区间和移到函数外面，用它初始化全局变量。即使关闭优化，生成的 \code{main} 中也不会出现前一页的五条算术指令。
-
+\fnrow{emitScalarDef}{给上一页的 \code{sum} 加上 \code{const}，再用 \code{-O0} 编译。此时编译器调用 \code{evalConstExp} 算出初值，直接将 14 存进局部变量。全局变量和静态局部变量的初值也在编译期求出。}
 \begin{listingbox}
 \begin{lstlisting}[style=cpp]
-int n = 2 -> 4;
-int main(){ printf("%d", n); return 0; }
-\end{lstlisting}
-\end{listingbox}
-
-
-
-\fnrow{emitScalarDef}{全局初值在创建变量时就要算好。这里已经调用 \code{evalConstExp}，保留原调用即可。数组长度也由常量求值函数计算。}
-
-\fnrow{evalConstExp}{在 \code{MUL\_EXP} 中找到 \code{case TokenType::MOD}，在同一层加入下面的分支。这里的 \code{result} 和 \code{rhs} 都是 C++ 整数。}
-
-\begin{listingbox}
-\begin{lstlisting}[style=cpp]
-case TokenType::LEFTTORIGHTTK: {
-    long long n = 1LL * rhs - result + 1;
-    result = static_cast<int>((result + 1LL * rhs) * n / 2);
-    break;
+int main() {
+    const int sum = 2 -> 5;
+    printf("%d\n", sum);
+    return 0;
 }
 \end{lstlisting}
 \end{listingbox}
-
-\code{1LL} 让减法和加法从一开始就按 64 位计算，最后再转换到目标类型。运行上面的例子，\code{llvm\_ir\_before.txt} 里应直接出现 \code{@n = global i32 9}。
-
-\tip[溢出示例]{取端点 1000000000 和 1000000001，答案为 2000000001。先乘后除会得到中间值 4000000002，超出有符号 32 位范围。常量分支的 \code{long long} 无法改变运行时的 \code{mul i32}。}
-
-若题目允许这样大的端点，可以用 \(T(x)=x(x+1)/2\)，将区间和写成 \(T(b)-T(a)+a\)。相邻的两个数中必有一个偶数，可以先除这个偶数。用现有的有符号除法和取余指令，计算 \(T(x)\) 的伪代码如下。
-
+\fnrow{evalConstExp}{找到 \code{ADD\_EXP} 和 \code{MUL\_EXP} 共用的 \code{switch (op)}，在取模分支后加入箭头。这里的 \code{result} 和 \code{rhs} 都是 C++ 的 \code{int}，可以直接代入公式。}
+\begin{listingbox}
+\begin{lstlisting}[style=cpp]
+case TokenType::LEFTTORIGHTTK:
+    result = (result + rhs) * (rhs - result + 1) / 2;
+    break;
+\end{lstlisting}
+\end{listingbox}
+\tip[复盘]{第一次只改了 \code{emitMulExp}，普通局部变量输出 14，换成常量却输出 2。因为 \code{switch} 没有匹配到箭头，\code{result} 保留了左端点。补上分支时再核对减法方向，项数是右端点减左端点再加 1。}
+\fnrow{emitArrayDef}{数组长度也经过 \code{evalConstExp}。用 \code{int a[2 -> 5];} 测试时，直接看 \code{alloca} 的长度。检查首元素的值无法区分分配了 2 个元素还是 14 个。}
 \begin{listingbox}
 \begin{source}
-r = srem x, 2
-u = (sdiv x, 2) + int(r == 1)
-v = x + int(r == 0)
-T = u * v
+const int sum = 2 -> 5;    store i32 14, i32* %addr.2.sum
+int sum = 2 -> 5;          @sum = global i32 14
+int a[2 -> 5];             %addr.2.a = alloca [14 x i32]
 \end{source}
 \end{listingbox}
-
-负奇数向零截断已得到 \((x+1)/2\)，所以只在余数为 1 时给商加 1。比较用 \code{makeIcmp}，插入后用 \code{emitBoolToInt} 扩为整数。加减乘保留低 32 位时，差值的低位仍正确，最终越界按题面处理。\par
+上面三行分别摘自局部常量、全局变量和局部数组三个独立程序的未优化 IR。\par
 \mipsstage
-\fnrow{mipsCompute}{基础写法复用 \code{addu}、\code{subu}、\code{mul} 和有符号除法。用 \code{-O0} 检查除以 2 后取商 \code{mflo}。全局常量则由 \code{mipsGlobal} 输出初值 9，不经过这组运算。}
+\fnrow{mipsCompute}{普通局部变量沿用现有的 \code{addu}、\code{subu}、\code{mul} 和 \code{div}，除法用 \code{mflo} 取商。开启 \code{-O1} 后，正确样例中五条算术指令都被折叠，直接调用 \code{put\_int(14)}。}
+\tip[整数范围]{当前实现先乘后除，要求中间结果也能用有符号 32 位整数表示。例如 \code{1 -> 50000} 的最终结果为 1250025000，但除以 2 之前的乘积为 2500050000，已超出范围。}
 
 \chaptertitle{往年上机 · 回忆版}{practice}{上机练习 A–D}
 A、B 取自 2023 期末回忆稿。C、D 是 2026 期中同一道编程题的两项要求，拆开练习。下列测试程序为讲义配例。每题从原工程出发，先写修改文件和函数，再翻答案。\par
