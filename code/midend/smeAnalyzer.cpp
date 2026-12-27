@@ -324,6 +324,11 @@ namespace midend {
                 case TokenType::PRINTFTK:
                     visitPrintfStmt(node);
                     break;
+                // 解析cin语句
+                case TokenType::CINTK:
+                    visitCinStmt(node);
+                    break;
+                
                 default:
                     analyzeChildren(node);
                     break;
@@ -337,6 +342,18 @@ namespace midend {
         }
         else if (first.getType() == NodeType::EXP) {
             visitExp(first);
+        }
+    }
+
+    // Stmt → 'cin' '>>' LVal ';'
+    void SemAnalyser::visitCinStmt(Node& node) {
+        Node& lval = node.getChild(2);
+        ExprInfo LValType = checkWritableLVal(lval);
+
+        // e类错误：输入目标类型不匹配，数组/不是整数
+        // fix: 需要加上isvaild判断，防止数组重复报错
+        if (LValType.is_valid && (LValType.is_array || LValType.type != BType::INT)) {
+            Errors.addError(getNodeLine(lval), 'e');
         }
     }
 

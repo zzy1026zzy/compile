@@ -62,6 +62,7 @@ public:
     void emitWhile(const Node& node);
     void emitSwitch(const Node& node);
     void emitCaseStmt(const Node& node);
+    void emitCin(const Node& node);
 
     // Exp 部分
     void emitCond(const Node& node, const BlockPtr& onTrue, const BlockPtr& onFalse);

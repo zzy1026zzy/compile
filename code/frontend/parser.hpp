@@ -36,6 +36,7 @@ namespace frontend {
 
         // Stmt系列
         Nodeptr parseStmt();
+        Nodeptr parseCinStmt();
         Nodeptr parseAssignStmt();
         Nodeptr parseIfStmt();
         Nodeptr parseWhileStmt();

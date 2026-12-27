@@ -127,7 +127,7 @@ namespace frontend {
             match(TokenType::BREAKTK) || match(TokenType::CONTINUETK) ||
             match(TokenType::RETURNTK) || match(TokenType::PRINTFTK) ||
             match(TokenType::ELSETK) || match(TokenType::CASETK) ||
-            match(TokenType::DEFAULTTK);
+            match(TokenType::DEFAULTTK) || match(TokenType::CINTK);
     }
 
     // --------------- 核心解析部分 ---------------
@@ -392,6 +392,9 @@ namespace frontend {
         else if(match(TokenType::PRINTFTK)) {
             return parsePrintfStmt();
         }
+        else if(match(TokenType::CINTK)) {
+            return parseCinStmt();
+        }
 
         // Stmt → [Exp] ';'
         auto node = make_unique<Node>(NodeType::STMT);
@@ -402,6 +405,16 @@ namespace frontend {
             node->addChild(parseExp()); // Exp
             node->addChild(parseToken(TokenType::SEMICN));
         }
+        return node;
+    }
+
+    // Stmt → 'cin' '>>' LVal ';'
+    Nodeptr Parser::parseCinStmt() {
+        auto node = make_unique<Node>(NodeType::STMT);
+        node->addChild(parseToken(TokenType::CINTK));
+        node->addChild(parseToken(TokenType::SHR));
+        node->addChild(parseLVal());
+        node->addChild(parseToken(TokenType::SEMICN));
         return node;
     }
 

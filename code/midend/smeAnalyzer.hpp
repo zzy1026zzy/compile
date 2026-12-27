@@ -51,6 +51,7 @@ namespace midend {
         void visitSwitchStmt(Node& node);
         void visitReturnStmt(Node& node);
         void visitPrintfStmt(Node& node);
+        void visitCinStmt(Node& node);
 
         // 分派表达式解析
         ExprInfo visitExp(Node& node);

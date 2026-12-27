@@ -735,6 +735,13 @@ namespace midend {
             return;
         }
 
+        // Stmt → 'cin' '>>' LVal ';'
+        if (node.getChild(0).getType() == NodeType::TOKEN_NODE &&
+            node.getChild(0).node2token().getType() == TokenType::CINTK) {
+            emitCin(node);
+            return;
+        }
+
         // Stmt → Exp ';'
         for (const auto& childPtr : node.getChildren()) {
             auto& child = *childPtr;
@@ -743,6 +750,24 @@ namespace midend {
             }
         }
     }
+
+    void IRBuilder::emitCin(const Node& node) {
+        // Stmt → 'cin' '>>' LVal ';'
+        // 调用外部函数get_int
+        auto getInt = createExternalFunc("get_int");
+
+        // fix：生成调用指令 Call，getInt没有参数
+        vector<ValuePtr> args;
+
+        // LVal '=' Call 的返回值（模仿emitExp分支)
+        auto address = emitLValAddress(node.getChild(2));
+        auto value = emitCall(getInt, args);
+
+        auto storeInst = makeStore(value, address);
+        curBlock->instructions.push_back(storeInst);
+        return;
+    }
+
 
     void IRBuilder::emitPrintf(const Node& node) {
         const auto format = decodeString(node.getChild(2).node2token().getWord());
